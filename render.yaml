@@ -1,4 +1,12 @@
-﻿services:
+﻿# ─────────────────────────────────────────────────────────────────────────────
+# render.yaml — NEXORA
+# Variables marcadas con `sync: false` deben completarse manualmente en el dashboard
+# de Render ANTES de cambiar APP_ENV a "production". Si faltan, la aplicación
+# fallará al arrancar el validación `validate_startup()`.
+# Nunca subir .env.render.local al repositorio (contiene secretos reales).
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
   - type: web
     name: nexora-web
     runtime: docker
@@ -10,7 +18,7 @@
       - key: APP_NAME
         value: NEXORA
       - key: APP_ENV
-        value: production
+        value: production          # ← Pon "development" solo para pruebas locales.
       - key: APP_VERSION
         value: 0.1.0
       - key: LOG_LEVEL
@@ -20,63 +28,59 @@
       - key: CORS_ORIGINS
         value: https://nexora-web-g9td.onrender.com
       - key: DATABASE_URL
-        sync: false
+        sync: false                 # ← OBLIGATORIO: cadena completa con pooler 6543 + ?sslmode=require.
       - key: SUPABASE_URL
-        sync: false
+        sync: false                 # ← OBLIGATORIO: https://TU_REF.supabase.co
       - key: SUPABASE_SERVICE_ROLE_KEY
-        sync: false
+        sync: false                 # ← OBLIGATORIO: clave service_role, solo servidor.
       - key: SUPABASE_STORAGE_BUCKET
         value: nexora-documents
       - key: STORAGE_BACKEND
-        value: supabase
+        value: supabase           # ← Cambiar a "local" solo en desarrollo efímero.
       - key: LOCAL_UPLOAD_DIR
         value: ./uploads
       - key: JWT_SECRET
-        sync: false
+        sync: false                 # ← OBLIGATORIO: ≥32 caracteres aleatorios.
       - key: SESSION_SECRET
-        sync: false
-      - key: SECRET_ENCRYPTION_KEY
-        sync: false
+        sync: false                 # ← OBLIGATORIO: ≥32 caracteres aleatorios.
       - key: JWT_EXPIRES_MINUTES
         value: 10080
       - key: COOKIE_NAME
         value: nexora_token
       - key: COOKIE_SECURE
-        value: "true"
+        value: "true"               # ← OBLIGATORIO en producción (HTTPS).
       - key: COOKIE_SAMESITE
         value: lax
       - key: GOOGLE_CLIENT_ID
-        sync: false
+        sync: false                 # ← OBLIGATORIO en producción (Google Cloud Console).
       - key: GOOGLE_CLIENT_SECRET
-        sync: false
+        sync: false                 # ← OBLIGATORIO en producción.
       - key: GOOGLE_REDIRECT_URI
         value: https://nexora-web-g9td.onrender.com/api/auth/google/callback
       - key: SUPER_ADMIN_EMAILS
-        sync: false
+        sync: false                 # ← Opcional: emails separados por coma.
       - key: RECAPTCHA_SITE_KEY
-        sync: false
+        sync: false                 # ← Opcional para verificación en producción.
       - key: RECAPTCHA_SECRET_KEY
-        sync: false
+        sync: false                 # ← Opcional para verificación en producción.
       - key: RECAPTCHA_MIN_SCORE
         value: "0.5"
       - key: PAYMENT_PROVIDER
-        value: stripe
+        value: stripe               # ← Usar "stripe" en producción; "mock" solo desarrollo.
       - key: PAYMENT_WEBHOOK_SECRET
-        sync: false
+        sync: false                 # ← OBLIGatorio con Stripe: secreto HMAC.
       - key: PAYMENT_SUCCESS_URL
         value: https://nexora-web-g9td.onrender.com/?checkout=success
       - key: PAYMENT_CANCEL_URL
         value: https://nexora-web-g9td.onrender.com/?checkout=cancel
       - key: STRIPE_SECRET_KEY
-        sync: false
+        sync: false                 # ← OBLIGATORIO con Stripe: sk_test_... o sk_live_...
       - key: STRIPE_WEBHOOK_SECRET
-        sync: false
-      - key: MERCADOPAGO_ACCESS_TOKEN
-        sync: false
-      - key: FLOW_API_KEY
-        sync: false
-      - key: FLOW_SECRET_KEY
-        sync: false
+        sync: false                 # ← OBLIGATORIO con Stripe: whsec_...
+      # Las siguientes variables de pago solo son necesarias si no se usa Stripe:
+      # MERCADOPAGO_ACCESS_TOKEN
+      # FLOW_API_KEY
+      # FLOW_SECRET_KEY
       - key: LLM_PROVIDER
         value: gemini
       - key: LLM_PROVIDER_ORDER
@@ -84,13 +88,13 @@
       - key: LLM_MODEL
         value: gpt-4.1-mini
       - key: OPENAI_API_KEY
-        sync: false
+        sync: false                 # ← Opcional si el proveedor no es openai.
       - key: ANTHROPIC_API_KEY
-        sync: false
+        sync: false                 # ← Opcional si el proveedor no es anthropic.
       - key: ANTHROPIC_MODEL
         value: claude-sonnet-4-20250514
       - key: GEMINI_API_KEY
-        sync: false
+        sync: false                 # ← OBLIGATORIO si LLM_PROVIDER=gemini.
       - key: GEMINI_MODEL
         value: gemini-3.6-flash
       - key: LLM_MAX_PAGES
@@ -111,26 +115,48 @@
         value: "2"
       - key: MAX_UPLOAD_MB
         value: "25"
+      # Variables de procesamiento
       - key: PROCESS_IN_BACKGROUND
         value: "true"
       - key: WORKER_POLL_SECONDS
         value: "10"
+      # ── Correo transaccional (SMTP) ────────────────────────────────────────
+      # OBLIGATORIO en producción para emails de verificación, recuperación y invitaciones.
+      # Cuando APP_ENV=production y SMTP_HOST está configurado, el sistema envía
+      # emails reales; en desarrollo (APP_ENV=dev) únicamente registra en logs.
       - key: SMTP_HOST
-        sync: false
+        sync: false                 # ← OBLIGATORIO en producción: smtp.tu-proveedor.com.
       - key: SMTP_PORT
         value: "587"
       - key: SMTP_USER
-        sync: false
+        sync: false                 # ← OBLIGATORIO en producción.
       - key: SMTP_PASSWORD
-        sync: false
+        sync: false                 # ← OBLIGATORIO en producción.
       - key: SMTP_FROM
-        sync: false
+        value: no-reply@nexora.app
       - key: SMTP_FROM_NAME
         value: NEXORA
       - key: SMTP_TLS
         value: "true"
       - key: SMTP_SSL
         value: "false"
+      # ── Variables eliminadas (no consumidas por el código actual) ──────────
+      # Las siguientes fueron removidas del .env.example y no tienen código que las use.
+      # Déjalas vacías o quítalas de tu despliegue para reducir ruido y riesgo.
+      # SECRET_ENCRYPTION_KEY
+      # OUTBOUND_ALLOW_PRIVATE
+      # COMPRA_AGIL_API_URL
+      # COMPRA_AGIL_API_KEY
+      # VAPID_PUBLIC_KEY
+      # VAPID_PRIVATE_KEY
+      # VAPID_SUBJECT
+      # MERCADOPAGO_ACCESS_TOKEN
+      # FLOW_API_KEY
+      # FLOW_SECRET_KEY
+      # WHATSAPP_API_URL
+      # WHATSAPP_PHONE_ID
+      # WHATSAPP_TOKEN
+      # INTEGRATION_TIMEOUT_SECONDS
 
   - type: worker
     name: nexora-worker
