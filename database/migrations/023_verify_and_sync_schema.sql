@@ -11,7 +11,6 @@
 CREATE TABLE IF NOT EXISTS organizations (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name TEXT NOT NULL,
-    plan_id TEXT DEFAULT 'free' REFERENCES plans(id),
     brand_name TEXT NOT NULL DEFAULT '',
     brand_primary_color TEXT NOT NULL DEFAULT '#10b981',
     brand_accent_color TEXT NOT NULL DEFAULT '#059669',
@@ -38,9 +37,6 @@ CREATE TABLE IF NOT EXISTS organizations (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 COMMENT ON TABLE organizations IS 'Tenant organization. RLS enabled, accessed via nexora_app role.';
-
--- Ensure plan_id index
-CREATE INDEX IF NOT EXISTS idx_organizations_plan_id ON organizations(plan_id);
 
 -- Users with extended roles (baseline + enterprise columns)
 CREATE TABLE IF NOT EXISTS users (
@@ -691,7 +687,6 @@ BEGIN
                 );
             END IF;
         END LOOP;
-    END IF;
 
     EXECUTE 'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO nexora_app';
     EXECUTE 'ALTER DEFAULT PRIVILEGES IN SCHEMA public '
@@ -699,6 +694,7 @@ BEGIN
     EXECUTE 'ALTER DEFAULT PRIVILEGES IN SCHEMA public '
             'GRANT USAGE, SELECT ON SEQUENCES TO nexora_app';
     RAISE NOTICE 'Rol nexora_app fully provisioned.';
+    END IF;
 END $$;
 
 -- -----------------------------------------------------------------------------
