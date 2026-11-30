@@ -690,8 +690,8 @@ BEGIN
                     table_name
                 );
             END IF;
-        END IF;
-    END LOOP;
+        END LOOP;
+    END IF;
 
     EXECUTE 'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO nexora_app';
     EXECUTE 'ALTER DEFAULT PRIVILEGES IN SCHEMA public '
@@ -1038,7 +1038,6 @@ CREATE TRIGGER alert_config_set_updated_at
 -- 13. Confirmation summary (opcional: comentarios en log)
 -- -----------------------------------------------------------------------------
 
-RAISE NOTICE '=== 023_verify_and_sync_schema.sql executed ===';
-RAISE NOTICE 'Tables/columns verified against repo requirements.';
-RAISE NOTICE 'Run this migration as postgres owner in Supabase SQL Editor.';
-RAISE NOTICE 'Re-run idempotently as needed after any schema drift.';
+-- Script finalizado. Use el siguiente comando para confirmar la sincronización:
+--   psql -U postgres -d nexora -f database/migrations/023_verify_and_sync_schema.sql
+--   (ejecutar como dueño 'postgres' en el SQL Editor de Supabase).
