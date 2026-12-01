@@ -24,6 +24,7 @@ class DashboardSummary(BaseModel):
     documents_total: int
     documents_processed: int
     documents_pending: int
+    rcv_documents_total: int = 0
     items_total: int
     exceptions_pending: int
     price_alerts_pending: int

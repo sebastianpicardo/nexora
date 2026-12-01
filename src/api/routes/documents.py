@@ -16,6 +16,7 @@ from src.core.config import settings
 from src.core.logging import get_logger
 from src.db import repositories
 from src.db.pool import get_pool
+from src.parsers.extractors.tabular import extract_tabular_document
 from src.schemas.documents import (
     DocumentIngestResponse,
     DocumentListResponse,
@@ -44,10 +45,35 @@ ALLOWED_EXTENSIONS = {
     ".tiff",
 }
 ALLOWED_DOC_TYPES = {"quote", "invoice", "price_list"}
+TABULAR_RCV_SUFFIXES = {".csv", ".txt", ".xlsx", ".xls", ".pdf"}
+MIN_RCV_DOCUMENT_ROWS = 3
 
 
 def _document_out(row: dict) -> DocumentOut:
     return DocumentOut.model_validate(row)
+
+
+def _detect_rcv_type(content: bytes, filename: str) -> str | None:
+    """Detecta si un archivo es un Registro de Compras y Ventas (RCV) del SII.
+
+    Solo marca como RCV cuando el archivo trae varios folios de documentos
+    (>= ``MIN_RCV_DOCUMENT_ROWS``), para no confundir una factura o cotización
+    individual con un registro completo.
+    """
+    if Path(filename).suffix.lower() not in TABULAR_RCV_SUFFIXES:
+        return None
+    try:
+        parsed = extract_tabular_document(content, filename)
+    except Exception:  # noqa: BLE001
+        return None
+    if not parsed:
+        return None
+    _, metadata = parsed
+    if metadata.get("rcv_type") != "document":
+        return None
+    if len(metadata.get("document_rows") or []) < MIN_RCV_DOCUMENT_ROWS:
+        return None
+    return "document"
 
 
 @router.post("/ingest", response_model=DocumentIngestResponse, status_code=status.HTTP_202_ACCEPTED)
@@ -94,6 +120,19 @@ async def ingest_document(
             detail=str(exc),
         ) from exc
     file_hash = hashlib.sha256(content).hexdigest()
+
+    if _detect_rcv_type(content, filename) == "document":
+        return DocumentIngestResponse(
+            success=False,
+            document=None,
+            rcv_detected=True,
+            rcv_type="document",
+            message=(
+                "Detectamos un Registro de Compras y Ventas (RCV) del SII. "
+                "Impórtalo desde Auditoría Express → Importar RCV para conciliar folios "
+                "y detectar facturas faltantes."
+            ),
+        )
 
     async with get_pool().connection() as conn:
         duplicate = await repositories.get_document_by_hash(conn, user["org_id"], file_hash)
@@ -212,6 +251,17 @@ async def ingest_documents_bulk(
                 user=user,
                 _=None,
             )
+            if response.rcv_detected:
+                results.append(
+                    {
+                        "filename": filename,
+                        "success": False,
+                        "status_code": 422,
+                        "error": response.message,
+                        "rcv_detected": True,
+                    }
+                )
+                continue
             results.append(
                 {
                     "filename": filename,

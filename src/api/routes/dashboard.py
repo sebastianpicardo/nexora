@@ -48,6 +48,19 @@ async def dashboard_summary(
             )
             counts = await cur.fetchone() or {}
 
+            # Documentos RCV cargados (para el asistente de primeros pasos).
+            await cur.execute(
+                "SELECT to_regclass('public.rcv_documents') IS NOT NULL AS available"
+            )
+            rcv_available = (await cur.fetchone() or {}).get("available")
+            rcv_total = 0
+            if rcv_available:
+                await cur.execute(
+                    "SELECT count(*) AS total FROM rcv_documents WHERE org_id = %s",
+                    (org_id,),
+                )
+                rcv_total = _int((await cur.fetchone() or {}).get("total"))
+
             # Ahorro detectado en excepciones de alza y ahorro ya verificado.
             await cur.execute(
                 """
@@ -240,6 +253,7 @@ async def dashboard_summary(
         documents_total=_int(counts.get("documents_total")),
         documents_processed=_int(counts.get("documents_processed")),
         documents_pending=_int(counts.get("documents_pending")),
+        rcv_documents_total=rcv_total,
         items_total=_int(counts.get("items_total")),
         exceptions_pending=_int(counts.get("exceptions_pending")),
         price_alerts_pending=_int(counts.get("price_alerts_pending")),

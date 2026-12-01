@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { api, downloadFile } from "../lib/api";
 import { formatDate, formatMoney, labelize } from "../lib/format";
@@ -55,6 +55,7 @@ export default function AuditExpressPage({ onNavigate }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const rcvInputRef = useRef(null);
   const [rcvFile, setRcvFile] = useState(null);
   const [rcvApply, setRcvApply] = useState(false);
   const [rcvResult, setRcvResult] = useState(null);
@@ -161,29 +162,60 @@ export default function AuditExpressPage({ onNavigate }) {
     );
   }, [comparator, filterValue]);
 
-  async function runRcv(apply) {
-    if (!rcvFile) {
-      setRcvError("Selecciona un archivo del RCV.");
-      return;
-    }
-    setRcvBusy(true);
+  const runRcv = useCallback(
+    async (apply, fileArg) => {
+      const target = fileArg || rcvFile;
+      if (!target) {
+        setRcvError("Selecciona un archivo del RCV.");
+        return;
+      }
+      setRcvBusy(true);
+      setRcvError("");
+      setRcvResult(null);
+      try {
+        const form = new FormData();
+        form.append("file", target);
+        form.append("apply", apply ? "true" : "false");
+        const result = await api("/api/leaks/rcv", {
+          method: "POST",
+          body: form,
+          timeoutMs: 60000,
+        });
+        setRcvResult(result);
+        if (apply) loadAll();
+      } catch (err) {
+        setRcvError(err.message || "No se pudo procesar el archivo RCV.");
+      } finally {
+        setRcvBusy(false);
+      }
+    },
+    [rcvFile, loadAll],
+  );
+
+  function openRcvPicker() {
+    setTab("rcv");
     setRcvError("");
-    try {
-      const form = new FormData();
-      form.append("file", rcvFile);
-      form.append("apply", apply ? "true" : "false");
-      const result = await api("/api/leaks/rcv", { method: "POST", body: form });
-      setRcvResult(result);
-      if (apply) loadAll();
-    } catch (err) {
-      setRcvError(err.message || "No se pudo procesar el archivo.");
-    } finally {
-      setRcvBusy(false);
-    }
+    rcvInputRef.current?.click();
+  }
+
+  function handleRcvPick(event) {
+    const picked = event.target.files?.[0] || null;
+    event.target.value = "";
+    if (!picked) return;
+    setTab("rcv");
+    setRcvFile(picked);
+    runRcv(false, picked);
   }
 
   return (
     <div className="page-stack audit-page">
+      <input
+        ref={rcvInputRef}
+        type="file"
+        accept=".csv,.xlsx,.xls,.txt,.pdf"
+        className="visually-hidden"
+        onChange={handleRcvPick}
+      />
       <section className="page-intro audit-hero audit-hero-rich">
         <div className="audit-hero-copy">
           <div className="eyebrow">
@@ -252,8 +284,13 @@ export default function AuditExpressPage({ onNavigate }) {
                 <DocumentsIcon /> Cargar documentos
               </button>
             ) : null}
-            <button type="button" className="button ghost" onClick={() => setTab("rcv")}>
-              <UploadIcon /> Importar RCV
+            <button
+              type="button"
+              className="button ghost"
+              onClick={openRcvPicker}
+              disabled={rcvBusy}
+            >
+              <UploadIcon /> {rcvBusy ? "Importando RCV…" : "Importar RCV"}
             </button>
             <button type="button" className="button ghost" onClick={loadAll}>
               Actualizar análisis
@@ -803,19 +840,22 @@ export default function AuditExpressPage({ onNavigate }) {
               <label className="audit-file">
                 <input
                   type="file"
-                  accept=".csv,.xlsx,.xls,.txt"
+                  accept=".csv,.xlsx,.xls,.txt,.pdf"
                   onChange={(event) => {
-                    setRcvFile(event.target.files?.[0] || null);
+                    const picked = event.target.files?.[0] || null;
+                    setRcvFile(picked);
                     setRcvResult(null);
                     setRcvError("");
+                    if (picked) runRcv(false, picked);
                   }}
                 />
-                <span>{rcvFile ? rcvFile.name : "Seleccionar archivo RCV"}</span>
+                <span>{rcvFile ? rcvFile.name : "Seleccionar archivo RCV (CSV, Excel o PDF)"}</span>
               </label>
               <p className="muted small">
                 Acepta dos formatos: <strong>RCV de documentos</strong> (folio, tipo DTE, RUT,
                 razón social, fecha, neto, IVA, total) o <strong>RCV de ítems</strong> (producto,
-                unidad, cantidad, precio unitario o total). Máximo 25 MB.
+                unidad, cantidad, precio unitario o total). Puedes subir CSV, Excel o el PDF
+                tabular del SII. Máximo 25 MB.
               </p>
               {canImport ? (
                 <label className="audit-checkbox">
@@ -870,6 +910,18 @@ export default function AuditExpressPage({ onNavigate }) {
                           rcvResult.currency,
                         )}
                       </span>
+                    </div>
+                    <div
+                      className={`alert ${rcvResult.folio_gaps?.missing_folios ? "warning" : "success"}`}
+                    >
+                      {rcvResult.folio_gaps?.missing_folios
+                        ? `Importado: ${rcvResult.folios_count ?? rcvResult.rows?.length ?? 0} folios. Detectamos ${rcvResult.folio_gaps.missing_folios} folio(s) faltante(s): ${(rcvResult.folio_gaps.ranges || [])
+                            .map(
+                              (gap) =>
+                                `${gap.from === gap.to ? gap.from : `${gap.from}-${gap.to}`} (tipo ${gap.tipo_doc})`,
+                            )
+                            .join(", ")}.`
+                        : `Importado: ${rcvResult.folios_count ?? rcvResult.rows?.length ?? 0} folios sin brechas detectadas.`}
                     </div>
                     <p className="muted small">
                       RCV de documentos detectado (resumen por folio). Esta vista no modifica tu

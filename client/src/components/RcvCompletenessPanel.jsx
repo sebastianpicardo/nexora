@@ -97,10 +97,10 @@ export default function RcvCompletenessPanel() {
           <label className="audit-file">
             <input
               type="file"
-              accept=".csv,.xlsx,.xls"
+              accept=".csv,.xlsx,.xls,.pdf"
               onChange={(event) => setFile(event.target.files?.[0] || null)}
             />
-            <span>{file ? file.name : "Cargar Registro de Compras (CSV/Excel)"}</span>
+            <span>{file ? file.name : "Cargar Registro de Compras (CSV, Excel o PDF)"}</span>
           </label>
           <button type="button" className="button ghost" disabled={!file || busy} onClick={register}>
             {busy ? "Cargando…" : "Importar RCV"}

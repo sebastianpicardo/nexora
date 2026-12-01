@@ -8,6 +8,7 @@ import unicodedata
 from pathlib import Path
 
 import pandas as pd
+import pdfplumber
 
 from src.core.errors import ExtractionError
 from src.parsers.extractors.base import ExtractedContent
@@ -209,8 +210,38 @@ def _row_to_rcv_document(row: list, mapping: dict[str, int], sheet_index: int) -
     }
 
 
+def _read_pdf_frames(content: bytes) -> list[tuple[str, pd.DataFrame]]:
+    """Extrae tablas de un PDF (p. ej. RCV tabular del SII) como DataFrames.
+
+    Cada tabla detectada por ``pdfplumber`` se trata como una "hoja" independiente,
+    de modo que el resto del pipeline reutiliza la detección de encabezados y el
+    mapeo de columnas por sinónimos.
+    """
+    frames: list[tuple[str, pd.DataFrame]] = []
+    try:
+        with pdfplumber.open(io.BytesIO(content)) as pdf:
+            for page_index, page in enumerate(pdf.pages, start=1):
+                for table_index, table in enumerate(page.extract_tables() or [], start=1):
+                    rows = [
+                        [_clean_cell(cell) for cell in row]
+                        for row in table
+                    ]
+                    rows = [row for row in rows if any(cell for cell in row)]
+                    if not rows:
+                        continue
+                    frames.append(
+                        (f"página {page_index}.{table_index}", pd.DataFrame(rows))
+                    )
+                    if len(frames) >= MAX_IMPORT_SHEETS:
+                        return frames
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("No se pudieron leer tablas del PDF: %s", exc)
+        return []
+    return frames
+
+
 def extract_tabular_document(content: bytes, filename: str) -> tuple[ExtractedDocument, dict] | None:
-    """Importa Excel/CSV de forma determinística sin enviar filas al LLM.
+    """Importa Excel/CSV/PDF de forma determinística sin enviar filas al LLM.
 
     Detecta la fila de encabezado y mapea columnas por sinónimos. Soporta dos formatos:
 
@@ -229,6 +260,11 @@ def extract_tabular_document(content: bytes, filename: str) -> tuple[ExtractedDo
     try:
         if suffix in {".csv", ".txt"}:
             frames.append((filename, _read_csv(content)))
+        elif suffix == ".pdf":
+            frames = _read_pdf_frames(content)
+            total_sheets = len(frames)
+            if not frames:
+                return None
         else:
             excel = pd.ExcelFile(io.BytesIO(content))
             sheet_names = list(excel.sheet_names)

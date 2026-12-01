@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api } from "../lib/api";
 import { formatMoney, labelize } from "../lib/format";
-import { CloseIcon } from "./Icons";
+import { CheckIcon, CloseIcon } from "./Icons";
 
 function initialCorrections(exception) {
   return {
@@ -25,13 +25,13 @@ export default function ResolveExceptionModal({ exception, onClose, onResolved }
     setCorrections((current) => ({ ...current, [field]: value }));
   }
 
-  async function handleSubmit(event) {
-    event.preventDefault();
+  async function submit(actionOverride) {
+    const finalAction = actionOverride || action;
     setSubmitting(true);
     setError("");
     try {
-      const payload = { action, notes: notes.trim() || null };
-      if (action === "correct") {
+      const payload = { action: finalAction, notes: notes.trim() || null };
+      if (finalAction === "correct") {
         payload.corrections = {
           sku: corrections.sku || null,
           original_description: corrections.original_description || null,
@@ -54,11 +54,21 @@ export default function ResolveExceptionModal({ exception, onClose, onResolved }
     }
   }
 
+  function handleSubmit(event) {
+    event.preventDefault();
+    submit();
+  }
+
+  function indicateSaco() {
+    setAction("correct");
+    update("original_unit", "saco");
+  }
+
   const evidence = exception.evidence || {};
   const editable = Boolean(exception.item_id);
   const actions = [
-    ["approve", "Aprobar tal cual"],
-    ...(editable ? [["correct", "Corregir datos"]] : []),
+    ["approve", "Confirmar ítem"],
+    ...(editable ? [["correct", "Indicar unidades / corregir"]] : []),
     ["reject", "Rechazar ítem"],
   ];
 
@@ -110,6 +120,27 @@ export default function ResolveExceptionModal({ exception, onClose, onResolved }
           </div>
 
           <p className="modal-reason">{exception.reason}</p>
+
+          <div className="exception-quick-actions">
+            <button
+              type="button"
+              className="button primary"
+              onClick={() => submit("approve")}
+              disabled={submitting}
+            >
+              <CheckIcon /> Confirmar ítem
+            </button>
+            {editable ? (
+              <button
+                type="button"
+                className="button ghost"
+                onClick={indicateSaco}
+                disabled={submitting}
+              >
+                Indicar unidades por saco
+              </button>
+            ) : null}
+          </div>
 
           <form onSubmit={handleSubmit}>
             <div className="action-grid">

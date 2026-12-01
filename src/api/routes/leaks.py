@@ -20,7 +20,7 @@ from src.services import (
 router = APIRouter(prefix="/api/leaks", tags=["leaks"])
 
 MAX_RCV_BYTES = 25 * 1024 * 1024
-RCV_SUFFIXES = (".csv", ".xlsx", ".xls", ".txt")
+RCV_SUFFIXES = (".csv", ".xlsx", ".xls", ".txt", ".pdf")
 
 
 class OptimalCartItem(BaseModel):
@@ -160,7 +160,7 @@ async def rcv_import(
     if not filename.lower().endswith(RCV_SUFFIXES):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Formato no soportado. Sube un archivo CSV o Excel del RCV.",
+            detail="Formato no soportado. Sube un archivo CSV, Excel o PDF del RCV.",
         )
     content = await file.read()
     if not content:
@@ -186,7 +186,7 @@ async def rcv_register(
     if not filename.lower().endswith(RCV_SUFFIXES):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Formato no soportado. Sube el Registro de Compras en CSV o Excel.",
+            detail="Formato no soportado. Sube el Registro de Compras en CSV, Excel o PDF.",
         )
     content = await file.read()
     if not content:

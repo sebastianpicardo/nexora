@@ -744,6 +744,61 @@ async def build_weekly_report(user: dict) -> dict:
     }
 
 
+def compute_folio_gaps(rows: list[dict]) -> dict[str, Any]:
+    """Detecta brechas de folios consecutivos por tipo de documento.
+
+    Sirve para el RCV de documentos: si el SII trae los folios 100, 101, 104 y
+    105 del mismo tipo, reporta la brecha 102-103. Es una función pura para
+    poder probarla sin base de datos.
+    """
+    groups: dict[str, set[int]] = defaultdict(set)
+    for row in rows:
+        digits = re.sub(r"\D", "", str(row.get("folio") or ""))
+        if not digits:
+            continue
+        tipo = str(row.get("tipo_doc") or "").strip() or "—"
+        groups[tipo].add(int(digits))
+
+    ranges: list[dict[str, Any]] = []
+    missing_total = 0
+    for tipo, numbers in groups.items():
+        if len(numbers) < 2:
+            continue
+        low, high = min(numbers), max(numbers)
+        missing = [number for number in range(low, high + 1) if number not in numbers]
+        if not missing:
+            continue
+        missing_total += len(missing)
+        start = previous = missing[0]
+        for number in missing[1:]:
+            if number == previous + 1:
+                previous = number
+                continue
+            ranges.append(
+                {
+                    "tipo_doc": tipo,
+                    "from": start,
+                    "to": previous,
+                    "missing": previous - start + 1,
+                }
+            )
+            start = previous = number
+        ranges.append(
+            {
+                "tipo_doc": tipo,
+                "from": start,
+                "to": previous,
+                "missing": previous - start + 1,
+            }
+        )
+
+    return {
+        "count": len(ranges),
+        "missing_folios": missing_total,
+        "ranges": ranges,
+    }
+
+
 def _slug_sku(description: str) -> str:
     digest = hashlib.sha1(description.strip().lower().encode("utf-8")).hexdigest()[:10].upper()
     base = re.sub(r"[^A-Z0-9]+", "-", description.upper())[:18].strip("-")
@@ -932,6 +987,8 @@ async def rcv_import(
             "rows": rows,
             "truncated": metadata.get("truncated", False),
             "rcv_type": "document",
+            "folios_count": len(rows),
+            "folio_gaps": compute_folio_gaps(rows),
         }
 
     # Fallback

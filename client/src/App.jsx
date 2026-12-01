@@ -83,7 +83,7 @@ function Splash() {
 }
 
 export default function App() {
-  const { user, loading, error, canManage, isSuperAdmin, refresh } = useAuth();
+  const { user, loading, error, canManage, isSuperAdmin, refresh, refreshBilling } = useAuth();
   const [view, setView] = useState("dashboard");
   const [tabs, setTabs] = useState(DEFAULT_TABS);
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -141,6 +141,7 @@ export default function App() {
 
   function handleUploaded() {
     setDataVersion((version) => version + 1);
+    refreshBilling?.();
   }
 
   const helpView = HELP_TOPICS[view]?.[tabs[view]] || view;
@@ -170,6 +171,7 @@ export default function App() {
         <DashboardPage
           onNavigate={navigate}
           onUpload={() => setUploadOpen(true)}
+          onDataChanged={handleUploaded}
         />
       );
     }
@@ -224,7 +226,12 @@ export default function App() {
 
   return (
     <>
-      <Layout active={view} onNavigate={navigate} helpView={helpView}>
+      <Layout
+        active={view}
+        onNavigate={navigate}
+        helpView={helpView}
+        dataVersion={dataVersion}
+      >
         <div className="view-slot" key={`${view}-${dataVersion}`}>
           {renderView()}
         </div>
@@ -234,6 +241,7 @@ export default function App() {
         <UploadModal
           onClose={() => setUploadOpen(false)}
           onUploaded={handleUploaded}
+          onNavigate={navigate}
         />
       ) : null}
     </>

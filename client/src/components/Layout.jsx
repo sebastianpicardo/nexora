@@ -18,46 +18,53 @@ import {
   SparkIcon,
   SuppliersIcon,
   TeamIcon,
+  TrendUpIcon,
 } from "./Icons";
 import { formatDate, initials, labelize, percent } from "../lib/format";
 import ModuleHelp from "./ModuleHelp";
 
 const NAV_SECTIONS = [
   {
-    label: "Operación",
+    label: "Flujo principal",
+    primary: true,
     items: [
-      { id: "dashboard", label: "Inicio", icon: DashboardIcon },
-      { id: "automation", label: "Automatización", icon: RocketIcon },
-      { id: "audit-express", label: "Auditoría Express", icon: SparkIcon },
-      { id: "purchases", label: "Bandeja de Compras", icon: DocumentsIcon },
-      { id: "approvals-hub", label: "Aprobaciones", icon: CheckIcon },
-      { id: "intelligence", label: "Inteligencia y Ahorro", icon: SparkIcon },
-      { id: "directory", label: "Directorio", icon: SuppliersIcon },
+      { id: "dashboard", label: "Inicio", hint: "Resumen y primeros pasos", icon: DashboardIcon },
+      { id: "audit-express", label: "Auditoría Express", hint: "Sobrecostos y fugas", icon: SparkIcon },
+      { id: "purchases", label: "Bandeja de Compras", hint: "Documentos, ítems y alertas", icon: DocumentsIcon },
+      { id: "intelligence", label: "Ahorros", hint: "Oportunidades y precios", icon: TrendUpIcon },
+      { id: "directory", label: "Proveedores", hint: "Directorio y catálogo", icon: SuppliersIcon },
+    ],
+  },
+  {
+    label: "Tareas y control",
+    items: [
+      { id: "approvals-hub", label: "Aprobaciones", hint: "Decide compras pendientes", icon: CheckIcon },
+      { id: "automation", label: "Automatización", hint: "Carga y procesa en lote", icon: RocketIcon },
     ],
   },
   {
     label: "Administración",
     items: [
-      { id: "integrations", label: "Integraciones", icon: ArrowRightIcon, admin: true },
-      { id: "enterprise", label: "Seguridad y marca", icon: SparkIcon, admin: true },
-      { id: "team", label: "Equipo", icon: TeamIcon, admin: true },
-      { id: "billing", label: "Planes y precios", icon: BillingIcon, admin: true },
-      { id: "settings", label: "Configuración", icon: SettingsIcon, admin: true },
-      { id: "profile", label: "Mi perfil", icon: ProfileIcon },
-      { id: "admin", label: "Usuarios y auditoría", icon: AdminIcon, superAdmin: true },
+      { id: "integrations", label: "Integraciones", hint: "Conecta tus sistemas", icon: ArrowRightIcon, admin: true },
+      { id: "enterprise", label: "Seguridad y marca", hint: "Marca, SSO y datos", icon: SparkIcon, admin: true },
+      { id: "team", label: "Equipo", hint: "Usuarios y permisos", icon: TeamIcon, admin: true },
+      { id: "billing", label: "Planes y precios", hint: "Suscripción y cuota", icon: BillingIcon, admin: true },
+      { id: "settings", label: "Configuración", hint: "Preferencias generales", icon: SettingsIcon, admin: true },
+      { id: "profile", label: "Mi perfil", hint: "Tus datos y acceso", icon: ProfileIcon },
+      { id: "admin", label: "Usuarios y auditoría", hint: "Control de plataforma", icon: AdminIcon, superAdmin: true },
     ],
   },
 ];
 
 const ALL_ITEMS = NAV_SECTIONS.flatMap((section) => section.items);
 
-export default function Layout({ active, onNavigate, helpView, children }) {
+export default function Layout({ active, onNavigate, helpView, dataVersion = 0, children }) {
   const { user, organization, billing, branding, canManage, isSuperAdmin, logout } = useAuth();
   const [summary, setSummary] = useState(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const notificationRef = useRef(null);
-  const quota = billing?.usage;
+  const quota = summary?.quota || billing?.usage;
   const subscription = billing?.subscription;
   const billingLoaded = billing !== null;
   const planName = subscription?.plan_name || (billingLoaded ? "Free" : "Cargando…");
@@ -77,7 +84,7 @@ export default function Layout({ active, onNavigate, helpView, children }) {
     return () => {
       cancelled = true;
     };
-  }, [active]);
+  }, [active, dataVersion]);
 
   useEffect(() => {
     function handleClick(event) {
@@ -168,10 +175,17 @@ export default function Layout({ active, onNavigate, helpView, children }) {
                     key={item.id}
                     type="button"
                     className={`nav-item ${active === item.id ? "active" : ""}`}
+                    title={item.hint}
+                    aria-label={item.hint ? `${item.label}: ${item.hint}` : item.label}
                     onClick={() => onNavigate(item.id)}
                   >
                     <Icon />
-                    <span>{item.label}</span>
+                    <span className="nav-item-copy">
+                      <span>{item.label}</span>
+                      {section.primary && item.hint ? (
+                        <small className="nav-hint">{item.hint}</small>
+                      ) : null}
+                    </span>
                   </button>
                 );
               })}

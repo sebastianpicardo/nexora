@@ -9,41 +9,14 @@ import SpendChart from "../components/SpendChart";
 import StatCard from "../components/StatCard";
 import UploadCard from "../components/UploadCard";
 import AppBanner from "../components/AppBanner";
-import ActionEmptyState from "../components/ActionEmptyState";
-import QuickGuide from "../components/QuickGuide";
+import OnboardingSteps from "../components/OnboardingSteps";
 import NextStepCard from "../components/NextStepCard";
 import SiiCompletenessCard from "../components/SiiCompletenessCard";
 import LeakAuditCard from "../components/LeakAuditCard";
 import SavingsSpotlight from "../components/SavingsSpotlight";
 import { DocumentsIcon, ExceptionsIcon, PricesIcon, SparkIcon, SuppliersIcon, CheckIcon } from "../components/Icons";
 
-const getDashboardSteps = (summary, totalSavings, savingsRate) => {
-  const hasExceptions =
-    summary?.exceptions_pending > 0 || summary?.price_alerts_pending > 0;
-  const hasSavings = totalSavings > 0;
-
-  return [
-    {
-      id: 1,
-      label: hasSavings
-        ? `Revisar KPIs y ahorro ${savingsRate > 0 ? `(${savingsRate}% ahorro)` : ''}`
-        : "Revisar KPIs y ahorro por recuperar",
-    },
-    {
-      id: 2,
-      label:
-        hasExceptions
-          ? "Revisar alertas de Requiere tu revisión (pendientes)"
-          : "Revisar alertas de Requiere tu revisión",
-    },
-    {
-      id: 3,
-      label: "Monitorear completitud SII",
-    },
-  ];
-};
-
-export default function DashboardPage({ onNavigate, onUpload }) {
+export default function DashboardPage({ onNavigate, onUpload, onDataChanged }) {
   const { organization, billing, canOperate } = useAuth();
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -143,10 +116,16 @@ export default function DashboardPage({ onNavigate, onUpload }) {
   return (
     <div className="page-stack">
       <AppBanner onNavigate={onNavigate} onUpload={canOperate ? onUpload : undefined} />
-      <QuickGuide
-      steps={getDashboardSteps(summary?.total_savings ?? 0, detectedSavings ?? 0, savingsRate ?? 0)}
-      activeStep={1}
-/>
+      <OnboardingSteps
+        documentsTotal={Number(summary?.documents_total || 0)}
+        rcvTotal={Number(summary?.rcv_documents_total || 0)}
+        itemsTotal={Number(summary?.items_total || 0)}
+        savings={detectedSavings}
+        onUpload={canOperate ? onUpload : undefined}
+        onNavigate={onNavigate}
+        onRefresh={retry}
+        canOperate={canOperate}
+      />
       <SavingsSpotlight
         summary={summary}
         currency={activeCurrency}
@@ -188,19 +167,12 @@ export default function DashboardPage({ onNavigate, onUpload }) {
         </section>
       ) : null}
 
-      {showEmpty ? (
-        <ActionEmptyState
-          icon={<SparkIcon />}
-          title="Sin registros aún"
-          description="Sube tu primera cotización o factura para ver compras, precios normalizados y excepciones. También puedes explorar NEXORA con datos de demostración."
-          onUpload={canOperate ? onUpload : undefined}
-          onLoaded={retry}
-        />
-      ) : null}
-
       {summary && !showEmpty ? (
         <>
-          {metricsAreZero ? (
+          {Number(summary?.documents_pending || 0) +
+            Number(summary?.exceptions_pending || 0) +
+            Number(summary?.approvals_pending || 0) >
+          0 ? (
             <NextStepCard
               summary={summary}
               canOperate={canOperate}
@@ -321,8 +293,8 @@ export default function DashboardPage({ onNavigate, onUpload }) {
                 <button type="button" className="quick-action" onClick={() => onNavigate("exceptions")}>
                   <span className="quick-icon"><ExceptionsIcon /></span>
                   <span>
-                    <strong>Bandeja HITL</strong>
-                    <small>Resuelve alertas con evidencia</small>
+                    <strong>Revisar alertas</strong>
+                    <small>Resuelve excepciones con evidencia</small>
                   </span>
                 </button>
                 <button type="button" className="quick-action" onClick={() => onNavigate("approvals")}>
@@ -338,7 +310,15 @@ export default function DashboardPage({ onNavigate, onUpload }) {
 
           <div className="two-column">
             <section className="stack">
-              {canOperate ? <UploadCard onUploaded={retry} /> : null}
+              {canOperate ? (
+                <UploadCard
+                  onUploaded={() => {
+                    retry();
+                    onDataChanged?.();
+                  }}
+                  onNavigate={onNavigate}
+                />
+              ) : null}
               <section className="card">
                 <div className="card-head">
                   <div>

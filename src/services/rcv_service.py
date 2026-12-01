@@ -8,6 +8,7 @@ from datetime import date
 from typing import Any
 
 import pandas as pd
+import pdfplumber
 
 from src.db import repositories
 from src.db.pool import get_pool
@@ -71,6 +72,22 @@ def _decode_text(content: bytes) -> str:
     raise ValueError("No se pudo decodificar el archivo RCV.")
 
 
+def _read_pdf_frame(content: bytes) -> pd.DataFrame:
+    """Extrae todas las tablas de un PDF de RCV y las apila en un DataFrame."""
+    rows: list[list[str]] = []
+    try:
+        with pdfplumber.open(io.BytesIO(content)) as pdf:
+            for page in pdf.pages:
+                for table in page.extract_tables() or []:
+                    for raw_row in table:
+                        cleaned = [_clean_cell(cell) for cell in raw_row]
+                        if any(cleaned):
+                            rows.append(cleaned)
+    except Exception as exc:
+        raise ValueError("No se pudo leer el PDF del RCV.") from exc
+    return pd.DataFrame(rows)
+
+
 def _read_frame(content: bytes, filename: str) -> pd.DataFrame:
     suffix = filename.lower().rsplit(".", 1)[-1]
     if suffix in {"xlsx", "xls"}:
@@ -78,6 +95,8 @@ def _read_frame(content: bytes, filename: str) -> pd.DataFrame:
             return pd.read_excel(io.BytesIO(content), header=None, dtype=str)
         except Exception as exc:
             raise ValueError("No se pudo leer el Excel del RCV.") from exc
+    if suffix == "pdf":
+        return _read_pdf_frame(content)
     text = _decode_text(content)
     try:
         dialect = csv.Sniffer().sniff(text[:8192], delimiters=",;\t|")

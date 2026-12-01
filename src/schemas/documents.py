@@ -30,9 +30,11 @@ class DocumentOut(BaseModel):
 
 class DocumentIngestResponse(BaseModel):
     success: bool = True
-    document: DocumentOut
+    document: DocumentOut | None = None
     duplicate: bool = False
     message: str = "Documento recibido. La extracción con IA continuará en segundo plano."
+    rcv_detected: bool = False
+    rcv_type: str | None = None
 
 
 class DocumentListResponse(BaseModel):

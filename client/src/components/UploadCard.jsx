@@ -14,10 +14,10 @@ const AI_STEPS = [
   { key: "ocr", label: "Lectura OCR", icon: "📷" },
   { key: "normalize", label: "Normalizar SKUs", icon: "🔧" },
   { key: "match", label: "Cruce precios", icon: "⚡" },
-  { key: "validate", label: "Validar 3-way", icon: "✅" },
+  { key: "validate", label: "Verificar documento", icon: "✅" },
 ];
 
-export default function UploadCard({ onUploaded }) {
+export default function UploadCard({ onUploaded, onNavigate, onClose }) {
   const inputRef = useRef(null);
   const [files, setFiles] = useState([]);
   const file = files[0] || null;
@@ -33,6 +33,8 @@ export default function UploadCard({ onUploaded }) {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [toast, setToast] = useState(null);
+  const [mode, setMode] = useState("document");
+  const [rcvNotice, setRcvNotice] = useState("");
 
   useEffect(() => {
     api("/api/suppliers")
@@ -73,14 +75,31 @@ export default function UploadCard({ onUploaded }) {
       const endpoint = isBulk ? "/api/documents/ingest-bulk" : "/api/documents/ingest";
       const data = await api(endpoint, { method: "POST", body, timeoutMs: 30000 });
 
+      if (!isBulk && data?.rcv_detected) {
+        setSubmitting(false);
+        setFiles([]);
+        setDocumentDate("");
+        if (inputRef.current) inputRef.current.value = "";
+        setRcvNotice(
+          data.message ||
+            "Detectamos un Registro de Compras y Ventas (RCV) del SII. Impórtalo desde Auditoría Express.",
+        );
+        setToast({ message: "Este archivo parece un RCV del SII.", tone: "info" });
+        return;
+      }
+
       if (isBulk) {
         setSubmitting(false);
         setFiles([]);
         setDocumentDate("");
         if (inputRef.current) inputRef.current.value = "";
+        const rcvFiles = (data.results || []).filter((item) => item.rcv_detected).length;
         const message =
           `Lote procesado: ${data.succeeded} de ${data.total} documentos aceptados` +
-          (data.failed ? `, ${data.failed} con error.` : ".");
+          (data.failed ? `, ${data.failed} con error.` : ".") +
+          (rcvFiles
+            ? ` ${rcvFiles} archivo(s) parecen RCV del SII: impórtalos desde Auditoría Express.`
+            : "");
         setSuccess(message);
         setToast({ message, tone: data.failed ? "warning" : "success" });
         return;
@@ -157,7 +176,7 @@ if (data.duplicate) {
         </motion.div>
         <div className="ai-title">
           <h4>Procesando con IA…</h4>
-          <p>Normalizando SKUs, cruzando precios y validando 3-way matching</p>
+          <p>Leyendo el documento, ordenando productos y comparando precios</p>
         </div>
       </div>
 
@@ -239,7 +258,7 @@ if (data.duplicate) {
       <div className="card-head">
         <div>
           <h2>Subir documento</h2>
-          <p>Facturas XML DTE, PDF, Excel/CSV o imagen. El RCV se importa desde Auditoría Express.</p>
+          <p>Sube cotizaciones, facturas o listas de precios (PDF, XML, Excel/CSV o imagen).</p>
         </div>
       </div>
 
@@ -252,87 +271,155 @@ if (data.duplicate) {
             exit={{ opacity: 0, y: -10 }}
             transition={{ duration: 0.25 }}
           >
-            <label
-              className={`dropzone ${dragging ? "dragging" : ""} ${file ? "has-file" : ""}`}
-              onDragOver={(event) => {
-                event.preventDefault();
-                setDragging(true);
-              }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={handleDrop}
-            >
-              <input
-                ref={inputRef}
-                type="file"
-                multiple
-                accept=".pdf,.xml,.dte,.xlsx,.xls,.csv,.txt,.png,.jpg,.jpeg,.webp,.tif,.tiff"
-                onChange={(event) => selectFiles(event.target.files)}
-              />
-              <span className="dropzone-icon">
-                <UploadIcon />
-              </span>
-              <span className="dropzone-title">
-                {files.length > 1
-                  ? `${files.length} archivos seleccionados`
-                  : file
-                    ? file.name
-                    : "Arrastra uno o m\u00e1s archivos o haz clic para seleccionar"}
-              </span>
-              <span className="dropzone-hint">
-                {files.length > 1 ? "Carga masiva de hasta 50 archivos" : file ? `${(file.size / 1024 / 1024).toFixed(2)} MB` : "Máximo 25 MB por archivo"}
-              </span>
-            </label>
-
-            <div className="form-grid">
-              <label className="field">
-                <span>Proveedor</span>
-                <input
-                  list="supplier-options"
-                  value={supplierName}
-                  onChange={(event) => setSupplierName(event.target.value)}
-                  placeholder="Nombre del proveedor (opcional)"
-                />
-                <datalist id="supplier-options">
-                  {suppliers.map((supplier) => (
-                    <option key={supplier.id} value={supplier.name} />
-                  ))}
-                </datalist>
-              </label>
-
-              <label className="field">
-                <span>Tipo de documento</span>
-                <select value={docType} onChange={(event) => setDocType(event.target.value)}>
-                  {DOC_TYPES.map((type) => (
-                    <option key={type.value} value={type.value}>
-                      {type.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="field">
-                <span>Fecha del documento</span>
-                <input
-                  type="date"
-                  value={documentDate}
-                  onChange={(event) => setDocumentDate(event.target.value)}
-                />
-              </label>
+            <div className="upload-mode">
+              <p className="upload-mode-title">¿Qué quieres subir?</p>
+              <div className="upload-mode-options">
+                <button
+                  type="button"
+                  className={`upload-mode-option ${mode === "document" ? "active" : ""}`}
+                  onClick={() => {
+                    setMode("document");
+                    setRcvNotice("");
+                  }}
+                >
+                  <strong>Cotización o factura</strong>
+                  <small>Con detalle de productos: detecta precios y sobrecostos.</small>
+                </button>
+                <button
+                  type="button"
+                  className={`upload-mode-option ${mode === "rcv" ? "active" : ""}`}
+                  onClick={() => {
+                    setMode("rcv");
+                    setRcvNotice("");
+                  }}
+                >
+                  <strong>RCV del SII</strong>
+                  <small>
+                    Registro de Compras y Ventas: concilia folios y detecta facturas faltantes.
+                  </small>
+                </button>
+              </div>
             </div>
 
-            {error ? <div className="alert error">{error}</div> : null}
-            {success ? <div className="alert success">{success}</div> : null}
+            {rcvNotice ? (
+              <div className="alert info">
+                <p>{rcvNotice}</p>
+                <button
+                  type="button"
+                  className="button primary small"
+                  onClick={() => {
+                    onClose?.();
+                    onNavigate?.("audit-express");
+                  }}
+                >
+                  <UploadIcon /> Importar RCV en Auditoría Express
+                </button>
+              </div>
+            ) : null}
 
-            <div className="card-actions">
-              <span className="muted-note">El archivo queda privado en tu organización.</span>
-              <button
-                type="submit"
-                className="button primary"
-                disabled={submitting || !file}
-              >
-                {submitting ? "Subiendo..." : files.length > 1 ? "Procesar lote" : "Procesar documento"}
-              </button>
-            </div>
+            {mode === "rcv" ? (
+              <div className="upload-rcv-redirect">
+                <p>
+                  El <strong>Registro de Compras y Ventas (RCV)</strong> se importa desde{" "}
+                  <strong>Auditoría Express → Importar RCV</strong>. Ahí leemos el CSV, Excel o PDF
+                  del SII, conciliamos folios y detectamos facturas faltantes.
+                </p>
+                <button
+                  type="button"
+                  className="button primary"
+                  onClick={() => {
+                    onClose?.();
+                    onNavigate?.("audit-express");
+                  }}
+                >
+                  <UploadIcon /> Ir a Importar RCV
+                </button>
+              </div>
+            ) : (
+              <>
+                <label
+                  className={`dropzone ${dragging ? "dragging" : ""} ${file ? "has-file" : ""}`}
+                  onDragOver={(event) => {
+                    event.preventDefault();
+                    setDragging(true);
+                  }}
+                  onDragLeave={() => setDragging(false)}
+                  onDrop={handleDrop}
+                >
+                  <input
+                    ref={inputRef}
+                    type="file"
+                    multiple
+                    accept=".pdf,.xml,.dte,.xlsx,.xls,.csv,.txt,.png,.jpg,.jpeg,.webp,.tif,.tiff"
+                    onChange={(event) => selectFiles(event.target.files)}
+                  />
+                  <span className="dropzone-icon">
+                    <UploadIcon />
+                  </span>
+                  <span className="dropzone-title">
+                    {files.length > 1
+                      ? `${files.length} archivos seleccionados`
+                      : file
+                        ? file.name
+                        : "Arrastra uno o m\u00e1s archivos o haz clic para seleccionar"}
+                  </span>
+                  <span className="dropzone-hint">
+                    {files.length > 1 ? "Carga masiva de hasta 50 archivos" : file ? `${(file.size / 1024 / 1024).toFixed(2)} MB` : "Máximo 25 MB por archivo"}
+                  </span>
+                </label>
+
+                <div className="form-grid">
+                  <label className="field">
+                    <span>Proveedor</span>
+                    <input
+                      list="supplier-options"
+                      value={supplierName}
+                      onChange={(event) => setSupplierName(event.target.value)}
+                      placeholder="Nombre del proveedor (opcional)"
+                    />
+                    <datalist id="supplier-options">
+                      {suppliers.map((supplier) => (
+                        <option key={supplier.id} value={supplier.name} />
+                      ))}
+                    </datalist>
+                  </label>
+
+                  <label className="field">
+                    <span>Tipo de documento</span>
+                    <select value={docType} onChange={(event) => setDocType(event.target.value)}>
+                      {DOC_TYPES.map((type) => (
+                        <option key={type.value} value={type.value}>
+                          {type.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="field">
+                    <span>Fecha del documento</span>
+                    <input
+                      type="date"
+                      value={documentDate}
+                      onChange={(event) => setDocumentDate(event.target.value)}
+                    />
+                  </label>
+                </div>
+
+                {error ? <div className="alert error">{error}</div> : null}
+                {success ? <div className="alert success">{success}</div> : null}
+
+                <div className="card-actions">
+                  <span className="muted-note">El archivo queda privado en tu organización.</span>
+                  <button
+                    type="submit"
+                    className="button primary"
+                    disabled={submitting || !file}
+                  >
+                    {submitting ? "Subiendo..." : files.length > 1 ? "Procesar lote" : "Procesar documento"}
+                  </button>
+                </div>
+              </>
+            )}
           </motion.div>
         ) : null}
 
