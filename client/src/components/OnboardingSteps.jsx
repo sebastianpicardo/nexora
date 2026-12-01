@@ -56,6 +56,8 @@ export default function OnboardingSteps({
     },
   ];
 
+  const activeStepId = steps.find((step) => !step.done)?.id ?? null;
+
   let card;
   if (!step1Done) {
     card = {
@@ -148,10 +150,20 @@ export default function OnboardingSteps({
 
       <ol className="onboarding-list">
         {steps.map((step) => (
-          <li key={step.id} className={`onboarding-step ${step.done ? "done" : ""}`}>
+          <li
+            key={step.id}
+            className={`onboarding-step ${step.done ? "done" : ""} ${
+              step.id === activeStepId ? "active" : ""
+            }`}
+          >
             <span className="onboarding-check">{step.done ? <CheckIcon /> : step.id}</span>
             <span className="onboarding-step-copy">
-              <strong>{step.title}</strong>
+              <span className="onboarding-step-title">
+                <strong>{step.title}</strong>
+                {step.id === activeStepId ? (
+                  <span className="onboarding-now">Ahora</span>
+                ) : null}
+              </span>
               <small>{step.detail}</small>
             </span>
           </li>

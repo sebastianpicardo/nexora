@@ -24,6 +24,7 @@ export default function DashboardPage({ onNavigate, onUpload, onDataChanged }) {
   const [autoPaused, setAutoPaused] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [currency, setCurrency] = useState("");
+  const [completeness, setCompleteness] = useState(null);
 
   useEffect(() => {
     if (!currency && organization?.default_currency) {
@@ -67,6 +68,20 @@ export default function DashboardPage({ onNavigate, onUpload, onDataChanged }) {
     };
   }, [refreshKey, currency]);
 
+  useEffect(() => {
+    let cancelled = false;
+    api("/api/leaks/rcv/completeness")
+      .then((data) => {
+        if (!cancelled) setCompleteness(data);
+      })
+      .catch(() => {
+        if (!cancelled) setCompleteness(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshKey]);
+
   function retry() {
     setLoading(true);
     setError("");
@@ -104,6 +119,11 @@ export default function DashboardPage({ onNavigate, onUpload, onDataChanged }) {
   const verifiedSavings = Number(summary?.verified_savings ?? totalSavings);
   const savingsRate = totalSpend > 0 ? Math.round((detectedSavings / totalSpend) * 100) : 0;
   const spendSeries = (summary?.monthly_purchases || []).map((row) => Number(row.spend || 0));
+  const documentsTotal = Number(summary?.documents_total || 0);
+  const rcvTotal = Number(summary?.rcv_documents_total || 0);
+  const exceptionsPending = Number(summary?.exceptions_pending || 0);
+  const folioGaps = Number(completeness?.missing || 0);
+  const folioGapsAmount = Number(completeness?.missing_amount || 0);
   const metricsAreZero =
     Boolean(summary) &&
     !showEmpty &&
@@ -126,6 +146,89 @@ export default function DashboardPage({ onNavigate, onUpload, onDataChanged }) {
         onRefresh={retry}
         canOperate={canOperate}
       />
+      <section className="action-metrics" aria-label="Acciones rápidas del panel">
+        <button
+          type="button"
+          className="action-metric"
+          onClick={() => (canOperate ? onUpload?.() : onNavigate?.("documents"))}
+        >
+          <span className="action-metric-icon tone-brand"><DocumentsIcon /></span>
+          <span className="action-metric-copy">
+            <span className="action-metric-label">Documentos / RCV cargados</span>
+            <strong className="action-metric-value">
+              {loading && !summary ? "—" : documentsTotal}
+            </strong>
+            <small className="action-metric-note">
+              {rcvTotal > 0
+                ? `${rcvTotal} ${rcvTotal === 1 ? "folio RCV" : "folios RCV"} registrados`
+                : "Sube tu primera cotización, factura o RCV"}
+            </small>
+          </span>
+          <span className="action-metric-cta">{canOperate ? "Subir" : "Ver"}</span>
+        </button>
+
+        <button
+          type="button"
+          className="action-metric"
+          onClick={() => onNavigate?.("exceptions")}
+        >
+          <span className="action-metric-icon tone-warning"><ExceptionsIcon /></span>
+          <span className="action-metric-copy">
+            <span className="action-metric-label">Excepciones por resolver</span>
+            <strong className="action-metric-value">
+              {loading && !summary ? "—" : exceptionsPending}
+            </strong>
+            <small className="action-metric-note">
+              {exceptionsPending > 0
+                ? "Confirma unidades, empaques o precios"
+                : "Sin excepciones pendientes"}
+            </small>
+          </span>
+          <span className="action-metric-cta">Resolver</span>
+        </button>
+
+        <button
+          type="button"
+          className="action-metric"
+          onClick={() => onNavigate?.("audit-express")}
+        >
+          <span className="action-metric-icon tone-alert"><PricesIcon /></span>
+          <span className="action-metric-copy">
+            <span className="action-metric-label">Brechas de folios</span>
+            <strong className="action-metric-value">
+              {loading && !summary ? "—" : folioGaps}
+            </strong>
+            <small className="action-metric-note">
+              {folioGaps > 0
+                ? `${formatMoney(folioGapsAmount, activeCurrency)} por conciliar`
+                : "Sin diferencias por conciliar"}
+            </small>
+          </span>
+          <span className="action-metric-cta">Conciliar</span>
+        </button>
+
+        <button
+          type="button"
+          className="action-metric"
+          onClick={() => onNavigate?.("audit-express")}
+        >
+          <span className="action-metric-icon tone-ok"><SparkIcon /></span>
+          <span className="action-metric-copy">
+            <span className="action-metric-label">Ahorro / Sobrecostos</span>
+            <strong className="action-metric-value">
+              {formatMoney(detectedSavings, activeCurrency)}
+            </strong>
+            <small className="action-metric-note">
+              {detectedSavings > 0
+                ? `${formatMoney(verifiedSavings, activeCurrency)} ya verificado`
+                : hasActivity
+                  ? "Faltan compras repetidas del mismo producto"
+                  : "Carga documentos para calcularlo"}
+            </small>
+          </span>
+          <span className="action-metric-cta">Ver detalle</span>
+        </button>
+      </section>
       <SavingsSpotlight
         summary={summary}
         currency={activeCurrency}
@@ -333,7 +436,7 @@ export default function DashboardPage({ onNavigate, onUpload, onDataChanged }) {
               </section>
             </section>
 
-            <section className="card">
+            <section className="card review-card">
               <div className="card-head">
                 <div>
                   <h2>Requiere tu revisión</h2>

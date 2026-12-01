@@ -235,7 +235,7 @@ export default function Layout({ active, onNavigate, helpView, dataVersion = 0, 
         </div>
       </aside>
 
-      <div className="main-shell">
+      <div className={`main-shell ${active ? `shell-${active}` : ""}`}>
         <header className="topbar">
           <div>
             <div className="topbar-eyebrow">Panel de control</div>
@@ -313,7 +313,7 @@ export default function Layout({ active, onNavigate, helpView, dataVersion = 0, 
           </div>
         </header>
 
-        <main className="content">{children}</main>
+        <main className={`content ${active ? `content-${active}` : ""}`}>{children}</main>
         <AppFooter />
       </div>
 
