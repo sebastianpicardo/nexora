@@ -4,6 +4,9 @@ function errorMessage(data, status) {
   if (!data) return `Error ${status}`;
   if (typeof data.error === "string") return data.error;
   if (typeof data.detail === "string") return data.detail;
+  if (data.detail && typeof data.detail === "object" && !Array.isArray(data.detail)) {
+    return data.detail.message || data.detail.error || `Error ${status}`;
+  }
   if (Array.isArray(data.detail)) {
     return data.detail.map((item) => item.msg || "Dato inválido").join(", ");
   }

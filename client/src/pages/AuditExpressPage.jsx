@@ -41,7 +41,7 @@ function money(value, currency) {
   return formatMoney(Number(value), currency || "CLP");
 }
 
-export default function AuditExpressPage({ onNavigate }) {
+export default function AuditExpressPage({ onNavigate, onUpload }) {
   const { user, organization, canManage } = useAuth();
   const currency = organization?.default_currency || "CLP";
   const canImport = ["owner", "admin", "analyst"].includes(user?.role || "");
@@ -61,6 +61,7 @@ export default function AuditExpressPage({ onNavigate }) {
   const [rcvResult, setRcvResult] = useState(null);
   const [rcvBusy, setRcvBusy] = useState(false);
   const [rcvError, setRcvError] = useState("");
+  const [rcvSuggestion, setRcvSuggestion] = useState(null);
   const [onboarding, setOnboarding] = useState(null);
   const [opportunities, setOpportunities] = useState([]);
   const [demoBusy, setDemoBusy] = useState(false);
@@ -171,6 +172,7 @@ export default function AuditExpressPage({ onNavigate }) {
       }
       setRcvBusy(true);
       setRcvError("");
+      setRcvSuggestion(null);
       setRcvResult(null);
       try {
         const form = new FormData();
@@ -185,6 +187,10 @@ export default function AuditExpressPage({ onNavigate }) {
         if (apply) loadAll();
       } catch (err) {
         setRcvError(err.message || "No se pudo procesar el archivo RCV.");
+        const detail = err.data?.detail;
+        if (detail && typeof detail === "object") {
+          setRcvSuggestion(detail);
+        }
       } finally {
         setRcvBusy(false);
       }
@@ -195,6 +201,7 @@ export default function AuditExpressPage({ onNavigate }) {
   function openRcvPicker() {
     setTab("rcv");
     setRcvError("");
+    setRcvSuggestion(null);
     rcvInputRef.current?.click();
   }
 
@@ -846,6 +853,7 @@ export default function AuditExpressPage({ onNavigate }) {
                     setRcvFile(picked);
                     setRcvResult(null);
                     setRcvError("");
+                    setRcvSuggestion(null);
                     if (picked) runRcv(false, picked);
                   }}
                 />
@@ -872,6 +880,23 @@ export default function AuditExpressPage({ onNavigate }) {
                 </p>
               )}
               {rcvError ? <div className="alert error">{rcvError}</div> : null}
+              {rcvSuggestion ? (
+                <div className="alert warning rcv-type-hint">
+                  <p>Parece un documento individual. Puedes cargarlo en la bandeja de compras.</p>
+                  <button
+                    type="button"
+                    className="button primary small"
+                    onClick={() => {
+                      onUpload?.({
+                        mode: "document",
+                        docType: rcvSuggestion.suggested_doc_type || "invoice",
+                      });
+                    }}
+                  >
+                    <UploadIcon /> Subir como cotización o factura
+                  </button>
+                </div>
+              ) : null}
               <div className="audit-hero-actions">
                 <button
                   type="button"
@@ -894,6 +919,11 @@ export default function AuditExpressPage({ onNavigate }) {
 
             {rcvResult ? (
               <div className="audit-rcv-result">
+                {(rcvResult.warnings || []).map((warning, index) => (
+                  <div key={`${warning}-${index}`} className="alert warning">
+                    {warning}
+                  </div>
+                ))}
                 {rcvResult.rcv_type === "document" ? (
                   <>
                     <div className="audit-rcv-counts">

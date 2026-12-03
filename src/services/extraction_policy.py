@@ -12,6 +12,44 @@ RESOLUTION_INTERNAL = "internal_process"
 RESOLUTION_AI_FALLBACK = "ai_fallback"
 RESOLUTION_UNRESOLVED = "unresolved"
 
+_FALLBACK_MESSAGES = {
+    "no_items": (
+        "No pudimos detectar productos ni precios en el archivo. "
+        "Si es un RCV del SII, impórtalo desde Auditoría Express → Importar RCV. "
+        "Si es una cotización o factura, revisa que el PDF tenga texto seleccionable "
+        "o súbela en Excel/CSV."
+    ),
+    "low_confidence": (
+        "El archivo se leyó con baja confianza. Revisa que las tablas estén completas "
+        "o vuelve a cargarlo en PDF con texto seleccionable."
+    ),
+    "missing_required_fields": (
+        "El archivo no contiene los datos mínimos para procesarlo. "
+        "Verifica que incluya proveedor, productos y precios."
+    ),
+    "unsupported_format": (
+        "El formato del archivo no es compatible. Usa PDF, XML, Excel/CSV o una imagen legible."
+    ),
+    "ai_consent_denied": (
+        "La organización no autorizó el uso de IA para leer este documento. "
+        "Un administrador puede habilitarlo o puedes cargar un archivo tabular."
+    ),
+    "low_confidence_or_incomplete": (
+        "No pudimos completar la extracción del documento. Revisa el archivo o inténtalo "
+        "nuevamente con una versión más nítida."
+    ),
+}
+
+
+def fallback_user_message(reason: str | None) -> str:
+    """Traduce un motivo técnico de fallback a un mensaje accionable en español."""
+    if not reason:
+        return "No se pudo interpretar el documento. Revisa el archivo e inténtalo nuevamente."
+    return _FALLBACK_MESSAGES.get(
+        reason,
+        "No se pudo interpretar el documento. Revisa el archivo e inténtalo nuevamente.",
+    )
+
 
 @dataclass
 class ExtractionResult:

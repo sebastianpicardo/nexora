@@ -118,3 +118,13 @@ def test_rut_validator_is_strict_with_check_digit():
     assert not _validar_rut_chileno("76.000.000-7")
     assert not _validar_rut_chileno("")
     assert not _validar_rut_chileno("sin-rut")
+
+
+def test_fallback_message_is_actionable_for_no_items():
+    from src.services.extraction_policy import fallback_user_message
+
+    message = fallback_user_message("no_items")
+
+    assert "no_items" not in message
+    assert "Importar RCV" in message
+    assert "cotización" in message

@@ -3,7 +3,6 @@ from __future__ import annotations
 import csv
 import io
 import re
-import unicodedata
 from datetime import date
 from typing import Any
 
@@ -12,55 +11,16 @@ import pdfplumber
 
 from src.db import repositories
 from src.db.pool import get_pool
+from src.parsers.extractors.tabular import (
+    _clean_cell,
+    _find_rcv_document_header,
+    _normalize_folio,
+    _normalize_header,
+    _parse_money,
+)
 from src.parsers.normalization.dates import parse_flexible_date
 
 MAX_RCV_ROWS = 50_000
-
-RCV_COLUMN_SYNONYMS: dict[str, set[str]] = {
-    "tipo_doc": {"tipo doc", "tipo documento", "tipo dte", "tipo de documento", "tdoc", "tipo"},
-    "folio": {"folio", "n folio", "numero", "nro", "numero documento", "num", "numero de documento"},
-    "fecha": {"fecha", "fecha emision", "fecha documento", "fecha de emision", "fecha docto"},
-    "rut": {"rut", "rut proveedor", "rut emisor", "rut del proveedor", "rut de proveedor"},
-    "supplier": {"razon social", "proveedor", "nombre proveedor", "nombre", "razon social proveedor"},
-    "net": {"neto", "monto neto", "monto neto afecto", "neto afecto", "monto neto de la compra"},
-    "tax": {"iva", "monto iva", "iva recuperable"},
-    "total": {"total", "monto total", "monto", "total documento", "total de la compra"},
-}
-
-
-def _normalize_header(value: object) -> str:
-    text = unicodedata.normalize("NFKD", str(value or "")).encode("ascii", "ignore").decode("ascii")
-    return " ".join(text.strip().lower().replace("_", " ").replace("-", " ").split())
-
-
-def _clean_cell(value: object) -> str:
-    if value is None:
-        return ""
-    try:
-        if pd.isna(value):
-            return ""
-    except (TypeError, ValueError):
-        pass
-    return str(value).strip()
-
-
-def _parse_money(value: object) -> float | None:
-    text = _clean_cell(value)
-    if not text:
-        return None
-    text = re.sub(r"[^\d,.\-]", "", text)
-    if not text:
-        return None
-    if "," in text and "." in text:
-        text = text.replace(".", "").replace(",", ".")
-    elif "," in text:
-        text = text.replace(",", ".")
-    elif text.count(".") > 1:
-        text = text.replace(".", "")
-    try:
-        return round(float(text), 2)
-    except ValueError:
-        return None
 
 
 def _decode_text(content: bytes) -> str:
@@ -107,25 +67,8 @@ def _read_frame(content: bytes, filename: str) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def _map_header(row: list[str]) -> dict[str, int]:
-    mapping: dict[str, int] = {}
-    for index, cell in enumerate(row):
-        normalized = _normalize_header(cell)
-        if not normalized:
-            continue
-        for field, synonyms in RCV_COLUMN_SYNONYMS.items():
-            if field not in mapping and normalized in synonyms:
-                mapping[field] = index
-                break
-    return mapping
-
-
 def _find_header(frame: pd.DataFrame) -> tuple[int, dict[str, int]] | None:
-    for index in range(min(len(frame), 15)):
-        mapping = _map_header([_clean_cell(cell) for cell in frame.iloc[index].tolist()])
-        if "folio" in mapping and ("total" in mapping or "net" in mapping or "tax" in mapping):
-            return index, mapping
-    return None
+    return _find_rcv_document_header(frame)
 
 
 def _cell(row: list[str], mapping: dict[str, int], field: str) -> str:
@@ -171,7 +114,7 @@ async def import_rcv_documents(
     skipped = 0
     for _, raw_row in body.iterrows():
         values = raw_row.tolist()
-        folio = _cell(values, mapping, "folio")
+        folio = _normalize_folio(_cell(values, mapping, "folio"))
         if not folio or _normalize_header(folio) == "folio":
             continue
         if len(rows) >= MAX_RCV_ROWS:

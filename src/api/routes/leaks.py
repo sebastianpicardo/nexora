@@ -172,6 +172,15 @@ async def rcv_import(
         )
     try:
         return await leaks.rcv_import(user, content, filename, apply=apply)
+    except leaks.RcvTypeMismatch as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "message": str(exc),
+                "suggested_action": exc.suggested_action,
+                "suggested_doc_type": exc.suggested_doc_type,
+            },
+        ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 

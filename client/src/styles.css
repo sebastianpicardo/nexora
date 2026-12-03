@@ -11855,3 +11855,131 @@ body.modal-open {
 .main-shell .quick-guide-step.active .quick-guide-number {
   color: #ffffff;
 }
+
+/* ==========================================================================
+   Sidebar estable: ancho, scroll y paleta Audit Clarity
+   ========================================================================== */
+:root {
+  --sidebar-width: 280px;
+}
+
+@media (min-width: 981px) {
+  .sidebar {
+    inset: 0 auto 0 0;
+    width: var(--sidebar-width);
+    height: 100vh;
+    padding: 24px 16px 18px;
+    border: 0;
+    border-right: 1px solid #1e293b;
+    border-radius: 0;
+    background: #0f172a;
+    box-shadow: 16px 0 48px rgba(2, 6, 23, 0.18);
+    overflow: hidden;
+    --brand: #059669;
+    --brand-dark: #047857;
+    --brand-soft: rgba(5, 150, 105, 0.12);
+  }
+
+  .main-shell {
+    margin-left: var(--sidebar-width);
+  }
+
+  .sidebar .brand {
+    flex: none;
+    padding: 0 8px 22px;
+  }
+
+  .sidebar .brand-mark {
+    background: #059669;
+    box-shadow: 0 0 0 1px rgba(5, 150, 105, 0.25), 0 10px 26px rgba(5, 150, 105, 0.3);
+  }
+
+  .sidebar .nav {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    padding-right: 4px;
+  }
+
+  .sidebar-footer {
+    flex: none;
+  }
+
+  .sidebar .nav-item-copy {
+    flex: 1 1 auto;
+  }
+
+  .sidebar .nav-item-copy > span {
+    display: block;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sidebar .nav-hint {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  .sidebar .plan-widget,
+  .sidebar .org-chip {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .sidebar .plan-widget-head,
+  .sidebar .plan-widget-foot {
+    flex-wrap: wrap;
+  }
+
+  .sidebar .plan-widget-head span,
+  .sidebar .plan-widget-foot span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .sidebar .org-chip > div {
+    min-width: 0;
+  }
+
+  .sidebar .org-name,
+  .sidebar .org-plan {
+    overflow-wrap: anywhere;
+  }
+
+  .sidebar .link-button {
+    color: #a7f3d0;
+  }
+
+  .sidebar .link-button:hover {
+    color: #ffffff;
+  }
+}
+
+@media (max-width: 980px) {
+  .sidebar {
+    inset: 0 auto auto 0;
+    width: 100%;
+    height: auto;
+    border: 0;
+    border-bottom: 1px solid #1e293b;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .main-shell {
+    margin-left: 0;
+  }
+}
+
+.rcv-type-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}

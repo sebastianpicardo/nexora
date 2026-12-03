@@ -224,7 +224,7 @@ export default function App() {
       );
     }
     if (view === "automation") return <AutomationPage onNavigate={navigate} />;
-    if (view === "audit-express") return <AuditExpressPage onNavigate={navigate} />;
+    if (view === "audit-express") return <AuditExpressPage onNavigate={navigate} onUpload={openUpload} />;
     if (view === "enterprise") return <EnterprisePage onNavigate={navigate} />;
     if (view === "integrations") return <NativeIntegrationsPage onNavigate={navigate} />;
     if (view === "team") return <TeamPage onNavigate={navigate} />;

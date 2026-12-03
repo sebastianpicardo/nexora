@@ -15,6 +15,7 @@ type MockOptions = {
   exceptionsTotal?: number;
   savingsAfterIngest?: number;
   rcvDetected?: boolean;
+  rcvMismatch?: boolean;
 };
 
 const USER = {
@@ -184,6 +185,20 @@ async function mockApp(page: Page, state: AppState, options: MockOptions = {}) {
       });
     }
     if (path === "/api/leaks/rcv" && method === "POST") {
+      if (options.rcvMismatch) {
+        return json(
+          route,
+          {
+            detail: {
+              message:
+                "Este archivo parece una cotización, factura o boleta, no un RCV del SII.",
+              suggested_action: "documents",
+              suggested_doc_type: "invoice",
+            },
+          },
+          422,
+        );
+      }
       state.rcvTotal += 4;
       return json(route, {
         rcv_type: "document",
@@ -480,6 +495,70 @@ test("la píldora de progreso no se recorta en pantallas medianas", async ({ pag
   expect(progressBox!.x + progressBox!.width).toBeLessThanOrEqual(
     cardBox!.x + cardBox!.width + 1,
   );
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+});
+
+test("una cotización subida como RCV muestra guía para cargarla como documento", async ({ page }) => {
+  const state: AppState = {
+    used: 0,
+    limit: 25,
+    documentsTotal: 0,
+    itemsTotal: 0,
+    rcvTotal: 0,
+    savings: 0,
+  };
+  await mockApp(page, state, { rcvMismatch: true });
+
+  await page.goto("/");
+  await page.locator(".sidebar").getByRole("button", { name: /Auditoría Express/ }).click();
+
+  const hero = page.locator(".audit-hero-actions");
+  const [fileChooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    hero.getByRole("button", { name: /^Importar RCV$/ }).click(),
+  ]);
+  await fileChooser.setFiles({
+    name: "Cotizacion_Ferreteria.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("descripcion;precio;total\nTornillo;1000;1000\n"),
+  });
+
+  await expect(page.locator(".alert.error")).toContainText("parece una cotización");
+  const action = page.getByRole("button", { name: /Subir como cotización o factura/ });
+  await expect(action).toBeVisible();
+  await action.click();
+
+  await expect(page.locator(".upload-modal")).toBeVisible();
+  await expect(page.locator(".upload-modal .upload-mode-option.active")).toContainText(
+    "Cotización o factura",
+  );
+});
+
+test("el sidebar mantiene ancho, scroll y footer visible en laptop", async ({ page }) => {
+  const state: AppState = {
+    used: 1,
+    limit: 25,
+    documentsTotal: 1,
+    itemsTotal: 5,
+    rcvTotal: 0,
+    savings: 0,
+  };
+  await mockApp(page, state);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto("/");
+
+  const sidebar = page.locator(".sidebar");
+  const box = await sidebar.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.width).toBeGreaterThanOrEqual(270);
+  await expect(sidebar.locator(".plan-widget")).toBeVisible();
+
+  const navOverflow = await sidebar
+    .locator(".nav")
+    .evaluate((element) => getComputedStyle(element).overflowY);
+  expect(["auto", "scroll"]).toContain(navOverflow);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
   ).toBe(true);

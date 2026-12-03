@@ -57,20 +57,98 @@ COLUMN_SYNONYMS: dict[str, set[str]] = {
 }
 
 RCV_DOCUMENT_SYNONYMS: dict[str, set[str]] = {
-    "folio": {"folio", "n folio", "numero", "nro", "numero documento", "num", "numero de documento"},
-    "tipo_doc": {"tipo doc", "tipo documento", "tipo dte", "tipo de documento", "tdoc", "tipo"},
-    "fecha": {"fecha", "fecha emision", "fecha documento", "fecha de emision", "fecha docto"},
-    "rut": {"rut", "rut proveedor", "rut emisor", "rut del proveedor", "rut de proveedor"},
-    "supplier": {"razon social", "proveedor", "nombre proveedor", "nombre", "razon social proveedor"},
-    "net": {"neto", "monto neto", "monto neto afecto", "neto afecto", "monto neto de la compra"},
-    "tax": {"iva", "monto iva", "iva recuperable"},
-    "total": {"total", "monto total", "monto", "total documento", "total de la compra"},
+    "folio": {
+        "folio",
+        "n folio",
+        "no folio",
+        "nro folio",
+        "n documento",
+        "nro documento",
+        "numero",
+        "nro",
+        "num",
+        "numero documento",
+        "numero de documento",
+        "nro doc",
+    },
+    "tipo_doc": {
+        "tipo doc",
+        "tipo documento",
+        "tipo dte",
+        "tipo de documento",
+        "tdoc",
+        "tipo",
+    },
+    "fecha": {
+        "fecha",
+        "fecha emision",
+        "fecha documento",
+        "fecha de emision",
+        "fecha docto",
+        "fecha doc",
+    },
+    "rut": {
+        "rut",
+        "r u t",
+        "rut proveedor",
+        "rut emisor",
+        "rut del proveedor",
+        "rut de proveedor",
+        "rut del emisor",
+    },
+    "supplier": {
+        "razon social",
+        "proveedor",
+        "nombre proveedor",
+        "nombre",
+        "razon social proveedor",
+        "razon social del proveedor",
+    },
+    "net": {
+        "neto",
+        "monto neto",
+        "monto neto afecto",
+        "neto afecto",
+        "monto neto de la compra",
+        "neto de la compra",
+    },
+    "tax": {"iva", "monto iva", "iva recuperable", "iva 19"},
+    "total": {
+        "total",
+        "monto total",
+        "monto",
+        "total documento",
+        "total de la compra",
+        "monto total de la compra",
+    },
 }
+
+_HEADER_PERCENT_RE = re.compile(r"\b\d+(?:[.,]\d+)?\s*%")
+_HEADER_PARENS_RE = re.compile(r"\([^)]*\)")
 
 
 def _normalize_header(value: object) -> str:
     text = unicodedata.normalize("NFKD", str(value or "")).encode("ascii", "ignore").decode("ascii")
-    return " ".join(text.strip().lower().replace("_", " ").replace("-", " ").split())
+    text = re.sub(r"[^a-zA-Z0-9]+", " ", text)
+    return " ".join(text.strip().lower().split())
+
+
+def _canonical_header(value: object) -> str:
+    """Normaliza texto de encabezado quitando unidades y anotaciones.
+
+    Ejemplos: ``Total (CLP)`` -> ``total``; ``IVA 19%`` -> ``iva``.
+    """
+    text = str(value or "")
+    text = _HEADER_PARENS_RE.sub(" ", text)
+    text = _HEADER_PERCENT_RE.sub(" ", text)
+    return _normalize_header(text)
+
+
+def _header_matches(normalized: str, canonical: str, synonyms: set[str]) -> bool:
+    if normalized in synonyms or canonical in synonyms:
+        return True
+    compact = canonical.replace(" ", "")
+    return any(compact == synonym.replace(" ", "") for synonym in synonyms)
 
 
 def _clean_cell(value: object) -> str:
@@ -103,21 +181,29 @@ def _parse_money(value: object) -> float | None:
         return None
 
 
-def _map_header_row(row: list[object]) -> dict[str, int] | None:
-    """Mapea una fila de encabezado combinando sinónimos de ítems y de documentos RCV."""
+def _map_field_row(row: list[object], fields: dict[str, set[str]]) -> dict[str, int]:
     mapping: dict[str, int] = {}
     for index, cell in enumerate(row):
         normalized = _normalize_header(cell)
-        if not normalized:
+        canonical = _canonical_header(cell)
+        if not normalized and not canonical:
             continue
-        for field, synonyms in COLUMN_SYNONYMS.items():
-            if field not in mapping and normalized in synonyms:
+        for field, synonyms in fields.items():
+            if field not in mapping and _header_matches(normalized, canonical, synonyms):
                 mapping[field] = index
                 break
-        for field, synonyms in RCV_DOCUMENT_SYNONYMS.items():
-            if field not in mapping and normalized in synonyms:
-                mapping[field] = index
-                break
+    return mapping
+
+
+def _map_rcv_header(row: list[object]) -> dict[str, int] | None:
+    mapping = _map_field_row(row, RCV_DOCUMENT_SYNONYMS)
+    return mapping if mapping else None
+
+
+def _map_header_row(row: list[object]) -> dict[str, int] | None:
+    """Mapea una fila de encabezado combinando sinónimos de ítems y de documentos RCV."""
+    mapping = _map_field_row(row, COLUMN_SYNONYMS)
+    mapping.update(_map_field_row(row, RCV_DOCUMENT_SYNONYMS))
     return mapping if mapping else None
 
 
@@ -127,19 +213,55 @@ def _looks_like_item_header(mapping: dict[str, int]) -> bool:
 
 def _looks_like_rcv_document(mapping: dict[str, int]) -> bool:
     """Detecta si el encabezado corresponde a un RCV de documentos (folios/DTE)."""
-    return {"folio", "total"}.issubset(set(mapping.keys()))
+    return "folio" in mapping and bool({"total", "net", "tax"} & set(mapping))
+
+
+def _merge_header_rows(current: list[object], following: list[object]) -> list[str]:
+    width = max(len(current), len(following))
+    merged: list[str] = []
+    for index in range(width):
+        left = _clean_cell(current[index]) if index < len(current) else ""
+        right = _clean_cell(following[index]) if index < len(following) else ""
+        merged.append(f"{left} {right}".strip())
+    return merged
+
+
+def _find_rcv_document_header(frame: pd.DataFrame) -> tuple[int, dict[str, int]] | None:
+    best: tuple[int, dict[str, int], int] | None = None
+    for index in range(min(len(frame), 30)):
+        row = [_clean_cell(cell) for cell in frame.iloc[index].tolist()]
+        candidates = [row]
+        if index + 1 < len(frame):
+            following = [_clean_cell(cell) for cell in frame.iloc[index + 1].tolist()]
+            candidates.append(_merge_header_rows(row, following))
+        for candidate in candidates:
+            mapping = _map_rcv_header(candidate)
+            if mapping is None or not _looks_like_rcv_document(mapping):
+                continue
+            score = len(mapping)
+            if best is None or score > best[2]:
+                best = (index, mapping, score)
+    if best is None:
+        return None
+    return best[0], best[1]
 
 
 def _find_header(frame: pd.DataFrame) -> tuple[int, dict[str, int]] | None:
     best: tuple[int, dict[str, int], int] | None = None
-    for index in range(min(len(frame), 15)):
-        mapping = _map_header_row([_clean_cell(cell) for cell in frame.iloc[index].tolist()])
-        if mapping is None:
-            continue
-        if _looks_like_item_header(mapping) or _looks_like_rcv_document(mapping):
-            score = len(mapping)
-            if best is None or score > best[2]:
-                best = (index, mapping, score)
+    for index in range(min(len(frame), 30)):
+        row = [_clean_cell(cell) for cell in frame.iloc[index].tolist()]
+        candidates = [row]
+        if index + 1 < len(frame):
+            following = [_clean_cell(cell) for cell in frame.iloc[index + 1].tolist()]
+            candidates.append(_merge_header_rows(row, following))
+        for candidate in candidates:
+            mapping = _map_header_row(candidate)
+            if mapping is None:
+                continue
+            if _looks_like_item_header(mapping) or _looks_like_rcv_document(mapping):
+                score = len(mapping)
+                if best is None or score > best[2]:
+                    best = (index, mapping, score)
     if best is None:
         return None
     return best[0], best[1]
@@ -168,6 +290,27 @@ def _cell_from_list(row: list, mapping: dict[str, int], field: str) -> str:
     return _clean_cell(row[index])
 
 
+def _normalize_folio(value: object) -> str:
+    text = _clean_cell(value)
+    if not text:
+        return ""
+    # Excel suele devolver los folios numéricos como "1001.0".
+    if re.fullmatch(r"\d+\.0+", text):
+        text = text.split(".", 1)[0]
+    return text.strip()
+
+
+def _is_note_row(values: list, mapping: dict[str, int]) -> bool:
+    folio = _normalize_header(_cell_from_list(values, mapping, "folio"))
+    if not folio:
+        return True
+    if re.match(r"^(nota|observacion|resumen|total|subtotal|sin informacion)\b", folio):
+        return True
+    if folio.startswith("folio ") and _parse_money(_cell_from_list(values, mapping, "total")) is None:
+        return True
+    return False
+
+
 def _row_to_item(row: pd.Series, mapping: dict[str, int], sheet_index: int) -> ExtractedItem | None:
     description = str(_cell(row, mapping, "description") or "").strip()
     if not description or "total" in _normalize_header(description):
@@ -189,7 +332,9 @@ def _row_to_item(row: pd.Series, mapping: dict[str, int], sheet_index: int) -> E
 
 
 def _row_to_rcv_document(row: list, mapping: dict[str, int], sheet_index: int) -> dict | None:
-    folio = _cell_from_list(row, mapping, "folio")
+    if _is_note_row(row, mapping):
+        return None
+    folio = _normalize_folio(_cell_from_list(row, mapping, "folio"))
     if not folio or _normalize_header(folio) == "folio":
         return None
     total = _parse_money(_cell_from_list(row, mapping, "total"))
@@ -240,6 +385,28 @@ def _read_pdf_frames(content: bytes) -> list[tuple[str, pd.DataFrame]]:
     return frames
 
 
+def _read_pdf_text_frames(content: bytes) -> list[tuple[str, pd.DataFrame]]:
+    """Fallback para PDFs sin tablas detectables: conserva columnas por espaciado."""
+    frames: list[tuple[str, pd.DataFrame]] = []
+    try:
+        with pdfplumber.open(io.BytesIO(content)) as pdf:
+            for page_index, page in enumerate(pdf.pages, start=1):
+                text = page.extract_text(layout=True) or page.extract_text() or ""
+                rows = []
+                for line in text.splitlines():
+                    if not line.strip():
+                        continue
+                    cells = [_clean_cell(cell) for cell in re.split(r"\s{2,}|\t", line.strip())]
+                    if cells:
+                        rows.append(cells)
+                if rows:
+                    frames.append((f"página {page_index} (texto)", pd.DataFrame(rows)))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("No se pudo leer texto del PDF: %s", exc)
+        return []
+    return frames
+
+
 def extract_tabular_document(content: bytes, filename: str) -> tuple[ExtractedDocument, dict] | None:
     """Importa Excel/CSV/PDF de forma determinística sin enviar filas al LLM.
 
@@ -262,6 +429,8 @@ def extract_tabular_document(content: bytes, filename: str) -> tuple[ExtractedDo
             frames.append((filename, _read_csv(content)))
         elif suffix == ".pdf":
             frames = _read_pdf_frames(content)
+            if not frames:
+                frames = _read_pdf_text_frames(content)
             total_sheets = len(frames)
             if not frames:
                 return None
@@ -278,12 +447,14 @@ def extract_tabular_document(content: bytes, filename: str) -> tuple[ExtractedDo
     document_rows: list[dict] = []
     processed = 0
     total_rows = 0
+    skipped_rows = 0
     truncated = False
     used_sheets = 0
     supplier_name = None
     supplier_tax_id = None
     document_number = None
     rcv_type: str | None = None
+    header_fields: set[str] = set()
 
     for sheet_index, (_sheet_name, frame) in enumerate(frames, start=1):
         if frame.empty:
@@ -292,6 +463,7 @@ def extract_tabular_document(content: bytes, filename: str) -> tuple[ExtractedDo
         if header is None:
             continue
         header_index, mapping = header
+        header_fields.update(mapping)
         # Prioriza ítems cuando hay descripción + precio; si no, trata como RCV de documentos.
         if _looks_like_item_header(mapping):
             sheet_type = "item"
@@ -311,6 +483,7 @@ def extract_tabular_document(content: bytes, filename: str) -> tuple[ExtractedDo
             if sheet_type == "document":
                 doc = _row_to_rcv_document(row.tolist(), mapping, sheet_index)
                 if doc is None:
+                    skipped_rows += 1
                     continue
                 document_rows.append(doc)
                 supplier_name = supplier_name or (doc["razon_social"] or None)
@@ -319,6 +492,7 @@ def extract_tabular_document(content: bytes, filename: str) -> tuple[ExtractedDo
             else:
                 item = _row_to_item(row, mapping, sheet_index)
                 if item is None:
+                    skipped_rows += 1
                     continue
                 items.append(item)
                 supplier_name = supplier_name or (
@@ -338,13 +512,21 @@ def extract_tabular_document(content: bytes, filename: str) -> tuple[ExtractedDo
         return None
 
     notes = [f"Importación tabular determinística: {processed} filas procesadas."]
+    warnings: list[str] = []
+    if skipped_rows:
+        notes.append(
+            f"Se omitieron {skipped_rows} filas sin folio o monto válido (notas o resúmenes)."
+        )
+        warnings.append(f"Se omitieron {skipped_rows} filas sin folio o monto válido.")
     if truncated:
         notes.append(
             f"El archivo supera el límite de {MAX_IMPORT_ROWS} filas por importación. "
             "Se procesó el primer lote; divide el archivo o usa el importador RCV por lotes."
         )
+        warnings.append(f"El archivo supera el límite de {MAX_IMPORT_ROWS} filas.")
     if total_sheets > MAX_IMPORT_SHEETS:
         notes.append(f"Se procesaron solo las primeras {MAX_IMPORT_SHEETS} hojas del archivo.")
+        warnings.append(f"Se procesaron solo las primeras {MAX_IMPORT_SHEETS} hojas.")
     extraction = ExtractedDocument(
         supplier_name=supplier_name,
         supplier_tax_id=supplier_tax_id,
@@ -356,11 +538,13 @@ def extract_tabular_document(content: bytes, filename: str) -> tuple[ExtractedDo
     metadata = {
         "processed_rows": processed,
         "total_rows": total_rows,
+        "skipped_rows": skipped_rows,
         "truncated": truncated,
         "sheets": used_sheets,
-        "warnings": notes if truncated or len(frames) > MAX_IMPORT_SHEETS else [],
+        "warnings": warnings,
         "importer": "deterministic_tabular",
         "rcv_type": rcv_type,
+        "header_fields": sorted(header_fields),
         "document_rows": document_rows,
     }
     return extraction, metadata

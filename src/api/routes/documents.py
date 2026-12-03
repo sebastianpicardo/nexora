@@ -47,6 +47,7 @@ ALLOWED_EXTENSIONS = {
 ALLOWED_DOC_TYPES = {"quote", "invoice", "price_list"}
 TABULAR_RCV_SUFFIXES = {".csv", ".txt", ".xlsx", ".xls", ".pdf"}
 MIN_RCV_DOCUMENT_ROWS = 3
+RCV_FILENAME_HINTS = ("rcv", "registro", "compras", "ventas", "sii")
 
 
 def _document_out(row: dict) -> DocumentOut:
@@ -56,9 +57,9 @@ def _document_out(row: dict) -> DocumentOut:
 def _detect_rcv_type(content: bytes, filename: str) -> str | None:
     """Detecta si un archivo es un Registro de Compras y Ventas (RCV) del SII.
 
-    Solo marca como RCV cuando el archivo trae varios folios de documentos
-    (>= ``MIN_RCV_DOCUMENT_ROWS``), para no confundir una factura o cotización
-    individual con un registro completo.
+    Marca como RCV cuando hay varios documentos o cuando el nombre del archivo
+    confirma que se trata de un registro del SII, evitando confundir una factura
+    individual con un RCV completo.
     """
     if Path(filename).suffix.lower() not in TABULAR_RCV_SUFFIXES:
         return None
@@ -71,7 +72,12 @@ def _detect_rcv_type(content: bytes, filename: str) -> str | None:
     _, metadata = parsed
     if metadata.get("rcv_type") != "document":
         return None
-    if len(metadata.get("document_rows") or []) < MIN_RCV_DOCUMENT_ROWS:
+    rows = metadata.get("document_rows") or []
+    if not rows:
+        return None
+    normalized_name = Path(filename).stem.lower()
+    has_rcv_name = any(hint in normalized_name for hint in RCV_FILENAME_HINTS)
+    if len(rows) < MIN_RCV_DOCUMENT_ROWS and not has_rcv_name:
         return None
     return "document"
 
@@ -128,9 +134,9 @@ async def ingest_document(
             rcv_detected=True,
             rcv_type="document",
             message=(
-                "Detectamos un Registro de Compras y Ventas (RCV) del SII. "
-                "Impórtalo desde Auditoría Express → Importar RCV para conciliar folios "
-                "y detectar facturas faltantes."
+                "Seleccionaste Cotización o Factura, pero este archivo parece un Registro de "
+                "Compras y Ventas (RCV) del SII. Impórtalo desde Auditoría Express → Importar RCV "
+                "para conciliar folios y detectar facturas faltantes."
             ),
         )
 

@@ -33,6 +33,7 @@ from src.services import (
     savings_report_service,
     storage_service,
 )
+from src.services.extraction_policy import fallback_user_message
 
 logger = get_logger(__name__)
 
@@ -313,12 +314,12 @@ def _extraction_status(doc: dict | None, items: list[dict]) -> tuple[str, str, b
     if status != "processed":
         reason = doc.get("error_message") or f"Documento en estado {status}."
         if fallback:
-            reason = f"{reason} Motivo del fallback: {fallback}."
+            reason = f"{reason} {fallback_user_message(fallback)}"
         return STATUS_SKIPPED, reason, ai_used
     if not items:
         detail = "El documento se procesó pero no generó ítems."
         if fallback:
-            detail = f"{detail} Fallback: {fallback}."
+            detail = f"{detail} {fallback_user_message(fallback)}"
         return STATUS_NO_DATA, detail, ai_used
     if ai_used:
         return STATUS_FALLBACK, f"Extracción resuelta con IA ({fallback or 'campos incompletos'}).", True

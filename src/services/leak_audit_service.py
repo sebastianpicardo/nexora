@@ -15,6 +15,40 @@ MIN_SPREAD_PCT = 3.0
 MIN_MARGIN_PCT = 8.0
 TARGET_MARGIN_PCT = 15.0
 MAX_FINDINGS = 60
+RCV_DOCUMENT_MARKERS = {"folio", "tipo_doc", "rut"}
+SINGLE_DOCUMENT_HINTS = (
+    "cotizacion",
+    "factura",
+    "boleta",
+    "nota de credito",
+    "nota de debito",
+    "orden de compra",
+)
+
+
+class RcvTypeMismatch(ValueError):
+    """El archivo parece un documento individual, no un RCV del SII."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        suggested_action: str = "documents",
+        suggested_doc_type: str = "invoice",
+    ) -> None:
+        super().__init__(message)
+        self.suggested_action = suggested_action
+        self.suggested_doc_type = suggested_doc_type
+
+
+def _looks_like_single_purchase_document(metadata: dict, filename: str) -> bool:
+    if metadata.get("rcv_type") != "item":
+        return False
+    fields = set(metadata.get("header_fields") or [])
+    if fields & RCV_DOCUMENT_MARKERS:
+        return False
+    normalized_name = _normalize_header(filename)
+    return any(hint in normalized_name for hint in SINGLE_DOCUMENT_HINTS)
 
 LATEST_PRICES_SQL = """
 SELECT DISTINCT ON (
@@ -823,9 +857,23 @@ async def rcv_import(
     rcv_type = metadata.get("rcv_type")
     currency = (document.currency or user.get("default_currency") or "CLP").strip().upper()
     org_id = user["org_id"]
+    warnings = list(metadata.get("warnings") or [])
+
+    if _looks_like_single_purchase_document(metadata, filename):
+        raise RcvTypeMismatch(
+            "Este archivo parece una cotización, factura o boleta, no un RCV del SII. "
+            "Súbelo desde Inicio o Bandeja de Compras como Cotización o Factura para extraer "
+            "sus ítems y precios."
+        )
 
     # --- RCV de ítems/productos (comparador de precios) ---
     if rcv_type == "item":
+        fields = set(metadata.get("header_fields") or [])
+        if not fields & RCV_DOCUMENT_MARKERS:
+            warnings.append(
+                "El archivo no trae columnas propias del RCV (folio, tipo DTE o RUT). "
+                "Si es una cotización o factura, súbela como documento individual."
+            )
         async with get_pool().connection() as conn:
             async with conn.cursor() as cur:
                 await cur.execute(
@@ -941,6 +989,7 @@ async def rcv_import(
             "currency": currency,
             "rows": rows,
             "truncated": metadata.get("truncated", False),
+            "warnings": warnings,
             "rcv_type": "item",
         }
 
@@ -986,6 +1035,8 @@ async def rcv_import(
             "currency": currency,
             "rows": rows,
             "truncated": metadata.get("truncated", False),
+            "warnings": warnings,
+            "skipped_rows": metadata.get("skipped_rows", 0),
             "rcv_type": "document",
             "folios_count": len(rows),
             "folio_gaps": compute_folio_gaps(rows),

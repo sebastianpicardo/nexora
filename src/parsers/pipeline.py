@@ -19,7 +19,12 @@ from src.parsers.normalization.descriptions import clean_sku, normalize_descript
 from src.parsers.normalization.pricing import validate_line_total
 from src.parsers.normalization.units import normalize_unit
 from src.parsers.schemas import AuditFlag, ExtractionResult, NormalizationResult, NormalizedItem
-from src.services.extraction_policy import RESOLUTION_AI_FALLBACK, RESOLUTION_INTERNAL, extraction_policy
+from src.services.extraction_policy import (
+    RESOLUTION_AI_FALLBACK,
+    RESOLUTION_INTERNAL,
+    extraction_policy,
+    fallback_user_message,
+)
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff"}
 TABULAR_EXTENSIONS = {".xlsx", ".xls", ".csv", ".txt"}
@@ -326,10 +331,7 @@ async def run_pipeline(
 
     if result.result is None:
         # No se pudo extraer nada ni por vía determinista ni por IA
-        raise ExtractionError(
-            "No se pudo extraer contenido del documento. "
-            f"Razón del fallback: {result.fallback_reason or 'desconocida'}"
-        )
+        raise ExtractionError(fallback_user_message(result.fallback_reason))
 
     extraction = result.result
     if result.ai_used:
