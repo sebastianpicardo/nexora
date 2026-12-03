@@ -10832,6 +10832,198 @@ body.modal-open {
   color: #475569;
 }
 
+/* Pasos interactivos */
+.onboarding-head > div {
+  min-width: 0;
+}
+
+.onboarding-progress {
+  flex: none;
+  margin-left: auto;
+  max-width: 100%;
+}
+
+.onboarding-list > li {
+  display: flex;
+  min-width: 0;
+}
+
+.onboarding-step {
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  appearance: none;
+  transition:
+    transform 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    background 0.15s ease;
+}
+
+.onboarding-step:disabled {
+  cursor: default;
+}
+
+.main-shell .onboarding-step:not(:disabled):hover {
+  transform: translateY(-1px);
+  border-color: #059669;
+  box-shadow: 0 10px 24px -18px rgba(5, 150, 105, 0.65);
+}
+
+.main-shell .onboarding-step:not(:disabled):focus-visible {
+  outline: 2px solid #059669;
+  outline-offset: 2px;
+}
+
+.onboarding-step-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  align-self: center;
+  flex: none;
+  color: #047857;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.onboarding-step-action svg {
+  width: 12px;
+  height: 12px;
+}
+
+@media (max-width: 720px) {
+  .onboarding-progress {
+    margin-left: 0;
+  }
+
+  .onboarding-step-action {
+    display: none;
+  }
+}
+
+/* Resumen rápido de ahorros en onboarding */
+.savings-quick-modal {
+  max-width: 640px;
+}
+
+.savings-quick-body {
+  display: grid;
+  gap: 16px;
+}
+
+.savings-quick-intro {
+  margin: 0;
+  color: #475569;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.savings-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.savings-quick-metric {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.savings-quick-metric span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #64748b;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.savings-quick-metric span svg {
+  width: 13px;
+  height: 13px;
+}
+
+.savings-quick-metric strong {
+  color: #0f172a;
+  font-size: clamp(17px, 2vw, 22px);
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.savings-quick-metric.primary {
+  border-color: #a7f3d0;
+  background: #ecfdf5;
+}
+
+.savings-quick-metric.primary span,
+.savings-quick-metric.primary strong {
+  color: #047857;
+}
+
+.savings-quick-metric.warning {
+  border-color: #fde68a;
+  background: #fffbeb;
+}
+
+.savings-quick-metric.warning span,
+.savings-quick-metric.warning strong {
+  color: #b45309;
+}
+
+.savings-quick-findings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.savings-quick-findings > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+}
+
+.savings-quick-findings strong {
+  color: #0f172a;
+  font-size: 20px;
+  line-height: 1;
+}
+
+.savings-quick-findings span {
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: right;
+}
+
+.savings-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .savings-quick-grid,
+  .savings-quick-findings {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Tarjetas de acción rápida con contadores */
 .action-metrics {
   display: grid;

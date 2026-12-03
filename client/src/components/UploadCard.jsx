@@ -11,18 +11,35 @@ const DOC_TYPES = [
 ];
 
 const AI_STEPS = [
-  { key: "ocr", label: "Lectura OCR", icon: "📷" },
-  { key: "normalize", label: "Normalizar SKUs", icon: "🔧" },
-  { key: "match", label: "Cruce precios", icon: "⚡" },
-  { key: "validate", label: "Verificar documento", icon: "✅" },
+  { key: "upload", label: "Subiendo archivo...", icon: "📤" },
+  { key: "extract", label: "Extrayendo ítems y precios...", icon: "📄" },
+  { key: "verify", label: "Verificando precios y alertas...", icon: "✅" },
 ];
 
-export default function UploadCard({ onUploaded, onNavigate, onClose }) {
+const NON_TERMINAL_STATUSES = new Set(["queued", "pending", "processing", "temporary_error"]);
+const SUCCESS_STATUSES = new Set(["processed", "ready", "review_required", "needs_review"]);
+const FAILED_STATUSES = new Set(["failed"]);
+const REVIEW_STATUSES = new Set(["needs_review", "review_required"]);
+const POLL_INTERVAL_MS = 1500;
+const POLL_TIMEOUT_MS = 90000;
+
+function sleep(ms) {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+export default function UploadCard({
+  onUploaded,
+  onNavigate,
+  onClose,
+  initialMode = "document",
+  initialDocType = "invoice",
+}) {
   const inputRef = useRef(null);
+  const mountedRef = useRef(true);
   const [files, setFiles] = useState([]);
   const file = files[0] || null;
   const [supplierName, setSupplierName] = useState("");
-  const [docType, setDocType] = useState("invoice");
+  const [docType, setDocType] = useState(initialDocType || "invoice");
   const [documentDate, setDocumentDate] = useState("");
   const [suppliers, setSuppliers] = useState([]);
   const [dragging, setDragging] = useState(false);
@@ -33,8 +50,15 @@ export default function UploadCard({ onUploaded, onNavigate, onClose }) {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [toast, setToast] = useState(null);
-  const [mode, setMode] = useState("document");
+  const [mode, setMode] = useState(initialMode || "document");
   const [rcvNotice, setRcvNotice] = useState("");
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     api("/api/suppliers")
@@ -54,6 +78,110 @@ export default function UploadCard({ onUploaded, onNavigate, onClose }) {
     if (event.dataTransfer.files?.length) selectFiles(event.dataTransfer.files);
   }
 
+  function resetForm() {
+    setFiles([]);
+    setDocumentDate("");
+    if (inputRef.current) inputRef.current.value = "";
+  }
+
+  async function waitForDocument(documentId) {
+    const startedAt = Date.now();
+    let polls = 0;
+
+    while (mountedRef.current) {
+      if (Date.now() - startedAt > POLL_TIMEOUT_MS) {
+        const error = new Error(
+          "El documento sigue procesándose. Puedes reintentar en unos segundos.",
+        );
+        error.code = "poll_timeout";
+        throw error;
+      }
+
+      const document = await api(`/api/documents/${documentId}`, { timeoutMs: 15000 });
+      if (!mountedRef.current) {
+        const error = new Error("cancelled");
+        error.code = "cancelled";
+        throw error;
+      }
+
+      if (FAILED_STATUSES.has(document.status)) {
+        const error = new Error(
+          document.error_message ||
+            "No pudimos procesar el documento. Revisa el archivo e inténtalo de nuevo.",
+        );
+        error.code = "processing_failed";
+        throw error;
+      }
+
+      if (SUCCESS_STATUSES.has(document.status)) {
+        setCurrentAiStep(2);
+        setProgress((current) => Math.max(current, 95));
+        return document;
+      }
+
+      if (!NON_TERMINAL_STATUSES.has(document.status)) {
+        setCurrentAiStep(2);
+      }
+
+      polls += 1;
+      setCurrentAiStep(polls <= 1 ? 1 : 2);
+      setProgress((current) => Math.min(90, Math.max(current, 12 + polls * 10)));
+      await sleep(POLL_INTERVAL_MS);
+    }
+
+    const error = new Error("cancelled");
+    error.code = "cancelled";
+    throw error;
+  }
+
+  async function resolveRedirectTarget(document) {
+    let exceptionsTotal = 0;
+    try {
+      const exceptions = await api(
+        `/api/exceptions?document_id=${encodeURIComponent(document.id)}&status=pending&page_size=1`,
+      );
+      exceptionsTotal = Number(exceptions?.total || 0);
+    } catch {
+      exceptionsTotal = 0;
+    }
+
+    if (exceptionsTotal > 0 || REVIEW_STATUSES.has(document.status)) {
+      return "exceptions";
+    }
+
+    let summary = null;
+    try {
+      summary = await api("/api/dashboard/summary");
+    } catch {
+      summary = null;
+    }
+
+    const savings = Number(summary?.potential_savings ?? summary?.total_savings ?? 0);
+    const documents = Number(summary?.documents_total || 0);
+    if (savings > 0 || documents >= 2) {
+      return "intelligence";
+    }
+    return "documents";
+  }
+
+  function finishProcessed(document, target, message, tone = "success") {
+    setProcessing(false);
+    setSubmitting(false);
+    setProgress(100);
+    setSuccess(message);
+    setToast({ message, tone });
+    resetForm();
+    onUploaded?.(document);
+
+    if (onClose) {
+      window.setTimeout(() => {
+        if (!mountedRef.current) return;
+        onClose();
+        onNavigate?.(target);
+      }, 900);
+    }
+  }
+
   async function handleSubmit(event) {
     event.preventDefault();
     if (!file) {
@@ -64,6 +192,11 @@ export default function UploadCard({ onUploaded, onNavigate, onClose }) {
     setSubmitting(true);
     setError("");
     setSuccess("");
+    setRcvNotice("");
+    setProcessing(false);
+    setProgress(0);
+    setCurrentAiStep(0);
+
     try {
       const isBulk = files.length > 1;
       const body = new FormData();
@@ -76,23 +209,26 @@ export default function UploadCard({ onUploaded, onNavigate, onClose }) {
       const data = await api(endpoint, { method: "POST", body, timeoutMs: 30000 });
 
       if (!isBulk && data?.rcv_detected) {
-        setSubmitting(false);
-        setFiles([]);
-        setDocumentDate("");
-        if (inputRef.current) inputRef.current.value = "";
-        setRcvNotice(
+        const message =
           data.message ||
-            "Detectamos un Registro de Compras y Ventas (RCV) del SII. Impórtalo desde Auditoría Express.",
-        );
-        setToast({ message: "Este archivo parece un RCV del SII.", tone: "info" });
+          "Detectamos un Registro de Compras y Ventas (RCV) del SII. Te llevamos a Auditoría Express.";
+        setSubmitting(false);
+        resetForm();
+        setRcvNotice(message);
+        setToast({ message, tone: "info" });
+        if (onClose) {
+          window.setTimeout(() => {
+            if (!mountedRef.current) return;
+            onClose();
+            onNavigate?.("audit-express");
+          }, 900);
+        }
         return;
       }
 
       if (isBulk) {
         setSubmitting(false);
-        setFiles([]);
-        setDocumentDate("");
-        if (inputRef.current) inputRef.current.value = "";
+        resetForm();
         const rcvFiles = (data.results || []).filter((item) => item.rcv_detected).length;
         const message =
           `Lote procesado: ${data.succeeded} de ${data.total} documentos aceptados` +
@@ -105,53 +241,39 @@ export default function UploadCard({ onUploaded, onNavigate, onClose }) {
         return;
       }
 
-if (data.duplicate) {
-      const message = "Este documento ya estaba cargado. Te mostramos el registro existente.";
-      setSubmitting(false);
-      setSuccess(message);
-      setToast({ message, tone: "info" });
-      setFiles([]);
-      setDocumentDate("");
-      if (inputRef.current) inputRef.current.value = "";
-      onUploaded?.(data.document);
-      return;
-    }
-
-      // Iniciar animación de procesamiento IA
-      setSubmitting(false);
-      setProcessing(true);
-      setFiles([]);
-      setDocumentDate("");
-      if (inputRef.current) inputRef.current.value = "";
-      onUploaded?.(data.document);
-
-      // Simular pasos de IA con progreso real
-      for (let i = 0; i < AI_STEPS.length; i++) {
-        setCurrentAiStep(i);
-        const targetProgress = Math.round(((i + 1) / AI_STEPS.length) * 100);
-        // Animar progreso suave
-        for (let p = progress; p <= targetProgress; p++) {
-          await new Promise((r) => setTimeout(r, 30));
-          setProgress(p);
-        }
-        await new Promise((r) => setTimeout(r, 500)); // Pausa en cada paso
+      const document = data.document;
+      if (!document?.id) {
+        throw new Error("No pudimos identificar el documento. Inténtalo de nuevo.");
       }
 
-      // Completado
-      setProgress(100);
-      await new Promise((r) => setTimeout(r, 600));
-      setProcessing(false);
-      const message =
-        data.message || "Documento recibido. La extracción con IA continuará en segundo plano.";
-      setSuccess(message);
-      setToast({ message, tone: "success" });
+      setSubmitting(false);
+      setProcessing(true);
+      setCurrentAiStep(1);
+      setProgress(10);
+
+      if (data.duplicate) {
+        setToast({
+          message: "Este documento ya estaba cargado. Verificaremos su estado.",
+          tone: "info",
+        });
+      }
+
+      const finalDocument = await waitForDocument(document.id);
+      const target = await resolveRedirectTarget(finalDocument);
+      const message = data.duplicate
+        ? "Este documento ya estaba cargado y está listo."
+        : "Documento procesado correctamente.";
+      finishProcessed(finalDocument, target, message, data.duplicate ? "info" : "success");
     } catch (err) {
+      if (err?.code === "cancelled") return;
       setProcessing(false);
       setSubmitting(false);
       const message =
         err.code === "timeout"
           ? "La carga superó los 30 segundos. El archivo no se envió; revisa tu conexión e inténtalo otra vez."
-          : err.message || "No se pudo subir el documento.";
+          : err.code === "poll_timeout"
+            ? err.message
+            : err.message || "No se pudo procesar el documento.";
       setError(message);
       setToast({ message, tone: "error" });
     }
@@ -263,7 +385,7 @@ if (data.duplicate) {
       </div>
 
       <AnimatePresence mode="wait">
-        {!processing && !submitting ? (
+        {!processing && !submitting && !(success && onClose) ? (
           <motion.div
             key="upload-form"
             initial={{ opacity: 0, y: 10 }}
@@ -440,7 +562,7 @@ if (data.duplicate) {
             >
               <SparkIcon />
             </motion.div>
-            <p>Enviando documento al servidor…</p>
+            <p>Subiendo archivo…</p>
           </motion.div>
         ) : null}
 

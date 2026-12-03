@@ -9,6 +9,14 @@ type AppState = {
   savings: number;
 };
 
+type MockOptions = {
+  documentStatusSequence?: string[];
+  documentError?: string;
+  exceptionsTotal?: number;
+  savingsAfterIngest?: number;
+  rcvDetected?: boolean;
+};
+
 const USER = {
   id: "00000000-0000-0000-0000-000000000001",
   name: "Ana Dueña",
@@ -97,7 +105,12 @@ const DOCUMENT = {
   processed_at: null,
 };
 
-async function mockApp(page: Page, state: AppState) {
+async function mockApp(page: Page, state: AppState, options: MockOptions = {}) {
+  let documentPolls = 0;
+  const statusSequence = options.documentStatusSequence?.length
+    ? options.documentStatusSequence
+    : ["processed"];
+
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -119,6 +132,23 @@ async function mockApp(page: Page, state: AppState) {
     }
     if (path === "/api/billing/summary") return json(route, billing(state));
     if (path === "/api/dashboard/summary") return json(route, summary(state));
+    if (path === "/api/exceptions" && method === "GET") {
+      return json(route, {
+        items: [],
+        total: options.exceptionsTotal || 0,
+        page: 1,
+        page_size: 50,
+      });
+    }
+    if (path === `/api/documents/${DOCUMENT.id}` && method === "GET") {
+      const status = statusSequence[Math.min(documentPolls, statusSequence.length - 1)];
+      documentPolls += 1;
+      return json(route, {
+        ...DOCUMENT,
+        status,
+        error_message: status === "failed" ? options.documentError || "No se pudo procesar." : null,
+      });
+    }
     if (path === "/api/suppliers") return json(route, { items: [] });
     if (path === "/api/enterprise/onboarding") return json(route, { demo_seeded: false });
     if (path === "/api/leaks/audit") {
@@ -174,9 +204,22 @@ async function mockApp(page: Page, state: AppState) {
       });
     }
     if (path === "/api/documents/ingest" && method === "POST") {
+      if (options.rcvDetected) {
+        return json(route, {
+          success: false,
+          duplicate: false,
+          document: null,
+          rcv_detected: true,
+          rcv_type: "document",
+          message: "Detectamos un RCV del SII. Te llevamos a Auditoría Express.",
+        });
+      }
       state.used += 1;
       state.documentsTotal += 1;
       state.itemsTotal += 3;
+      if (options.savingsAfterIngest !== undefined) {
+        state.savings = options.savingsAfterIngest;
+      }
       return json(route, {
         success: true,
         duplicate: false,
@@ -271,7 +314,173 @@ test("la cuota del sidebar se actualiza tras subir un documento", async ({ page 
     mimeType: "application/pdf",
     buffer: Buffer.from("%PDF-1.4 mock"),
   });
-  await page.getByRole("button", { name: "Procesar documento" }).click();
+  await page.locator(".upload-modal").getByRole("button", { name: "Procesar documento" }).click();
 
   await expect(sidebar.getByText("1 / 25 documentos")).toBeVisible({ timeout: 15000 });
+});
+
+test("un paso completado está deshabilitado y el paso pendiente abre la modal", async ({ page }) => {
+  const state: AppState = {
+    used: 1,
+    limit: 25,
+    documentsTotal: 1,
+    itemsTotal: 5,
+    rcvTotal: 0,
+    savings: 0,
+  };
+  await mockApp(page, state);
+
+  await page.goto("/");
+
+  const steps = page.locator(".onboarding-step");
+  await expect(steps.nth(0)).toBeDisabled();
+  await expect(steps.nth(1)).toBeEnabled();
+  await expect(page.locator(".upload-modal")).toHaveCount(0);
+
+  await steps.nth(1).click();
+  await expect(page.locator(".upload-modal")).toBeVisible();
+  await expect(page.locator(".upload-modal .upload-mode-option.active")).toContainText(
+    "Cotización o factura",
+  );
+});
+
+test("el paso 3 abre el resumen rápido de ahorros", async ({ page }) => {
+  const state: AppState = {
+    used: 2,
+    limit: 25,
+    documentsTotal: 2,
+    itemsTotal: 8,
+    rcvTotal: 0,
+    savings: 0,
+  };
+  await mockApp(page, state);
+
+  await page.goto("/");
+
+  const steps = page.locator(".onboarding-step");
+  await expect(steps.nth(0)).toBeDisabled();
+  await expect(steps.nth(1)).toBeDisabled();
+  await steps.nth(2).click();
+
+  const modal = page.locator(".savings-quick-modal");
+  await expect(modal).toBeVisible();
+  await expect(modal.getByText("Tus ahorros detectados")).toBeVisible();
+  await expect(modal.getByText("Brechas de folios RCV")).toBeVisible();
+
+  await modal.getByRole("button", { name: /Auditoría Express/ }).click();
+  await expect(page.locator(".audit-page")).toBeVisible();
+});
+
+test("la subida espera el procesamiento, cierra la modal y redirige a Ahorros", async ({ page }) => {
+  const state: AppState = {
+    used: 1,
+    limit: 25,
+    documentsTotal: 1,
+    itemsTotal: 5,
+    rcvTotal: 0,
+    savings: 0,
+  };
+  await mockApp(page, state, {
+    documentStatusSequence: ["processing", "processed"],
+    savingsAfterIngest: 120000,
+  });
+
+  await page.goto("/");
+  await page.locator(".banner-primary").click();
+  await expect(page.locator(".upload-modal")).toBeVisible();
+
+  await page.locator('.upload-modal input[type="file"]').setInputFiles({
+    name: "cotizacion.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.4 mock"),
+  });
+  await page.locator(".upload-modal").getByRole("button", { name: "Procesar documento" }).click();
+
+  await expect(page.locator(".ai-processing")).toBeVisible();
+  await expect(page.locator(".upload-modal")).toBeHidden({ timeout: 20000 });
+  await expect(
+    page.getByRole("heading", { name: "Convierte tus datos en decisiones" }),
+  ).toBeVisible();
+});
+
+test("si el procesamiento falla, la modal sigue abierta y muestra el error", async ({ page }) => {
+  const state: AppState = {
+    used: 0,
+    limit: 25,
+    documentsTotal: 0,
+    itemsTotal: 0,
+    rcvTotal: 0,
+    savings: 0,
+  };
+  await mockApp(page, state, {
+    documentStatusSequence: ["failed"],
+    documentError: "El archivo no tiene texto legible.",
+  });
+
+  await page.goto("/");
+  await page.locator(".banner-primary").click();
+  await page.locator('.upload-modal input[type="file"]').setInputFiles({
+    name: "cotizacion.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.4 mock"),
+  });
+  await page.locator(".upload-modal").getByRole("button", { name: "Procesar documento" }).click();
+
+  await expect(page.locator(".upload-modal")).toBeVisible();
+  await expect(page.locator(".upload-modal .alert.error")).toContainText(
+    "El archivo no tiene texto legible.",
+  );
+});
+
+test("un RCV detectado al subir redirige automáticamente a Auditoría Express", async ({ page }) => {
+  const state: AppState = {
+    used: 0,
+    limit: 25,
+    documentsTotal: 0,
+    itemsTotal: 0,
+    rcvTotal: 0,
+    savings: 0,
+  };
+  await mockApp(page, state, { rcvDetected: true });
+
+  await page.goto("/");
+  await page.locator(".banner-primary").click();
+  await page.locator('.upload-modal input[type="file"]').setInputFiles({
+    name: "rcv_compras.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("Tipo DTE;Folio;Total\n33;1001;119000\n"),
+  });
+  await page.locator(".upload-modal").getByRole("button", { name: "Procesar documento" }).click();
+
+  await expect(page.locator(".upload-modal")).toBeHidden({ timeout: 10000 });
+  await expect(page.locator(".audit-page")).toBeVisible();
+});
+
+test("la píldora de progreso no se recorta en pantallas medianas", async ({ page }) => {
+  const state: AppState = {
+    used: 1,
+    limit: 25,
+    documentsTotal: 1,
+    itemsTotal: 5,
+    rcvTotal: 0,
+    savings: 0,
+  };
+  await mockApp(page, state);
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.goto("/");
+
+  const card = page.locator(".onboarding-steps");
+  const progress = page.locator(".onboarding-progress");
+  await expect(progress).toBeVisible();
+
+  const cardBox = await card.boundingBox();
+  const progressBox = await progress.boundingBox();
+  expect(cardBox).not.toBeNull();
+  expect(progressBox).not.toBeNull();
+  expect(progressBox!.x + progressBox!.width).toBeLessThanOrEqual(
+    cardBox!.x + cardBox!.width + 1,
+  );
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+  ).toBe(true);
 });

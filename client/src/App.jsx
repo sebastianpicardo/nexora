@@ -87,6 +87,7 @@ export default function App() {
   const [view, setView] = useState("dashboard");
   const [tabs, setTabs] = useState(DEFAULT_TABS);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploadOptions, setUploadOptions] = useState(null);
   const [dataVersion, setDataVersion] = useState(0);
   const [authMode, setAuthMode] = useState(getInitialAuthMode);
   const hadUser = useRef(false);
@@ -139,6 +140,16 @@ export default function App() {
     setTabs((current) => ({ ...current, [group]: tab }));
   }
 
+  function openUpload(options = null) {
+    setUploadOptions(options);
+    setUploadOpen(true);
+  }
+
+  function closeUpload() {
+    setUploadOpen(false);
+    setUploadOptions(null);
+  }
+
   function handleUploaded() {
     setDataVersion((version) => version + 1);
     refreshBilling?.();
@@ -170,7 +181,7 @@ export default function App() {
       return (
         <DashboardPage
           onNavigate={navigate}
-          onUpload={() => setUploadOpen(true)}
+          onUpload={openUpload}
           onDataChanged={handleUploaded}
         />
       );
@@ -180,7 +191,7 @@ export default function App() {
         <PurchasesInboxPage
           tab={tabs.purchases}
           onTabChange={(tab) => changeTab("purchases", tab)}
-          onUpload={() => setUploadOpen(true)}
+          onUpload={openUpload}
         />
       );
     }
@@ -189,7 +200,7 @@ export default function App() {
         <ApprovalsHubPage
           tab={tabs["approvals-hub"]}
           onTabChange={(tab) => changeTab("approvals-hub", tab)}
-          onUpload={() => setUploadOpen(true)}
+          onUpload={openUpload}
         />
       );
     }
@@ -199,7 +210,7 @@ export default function App() {
           tab={tabs.intelligence}
           onTabChange={(tab) => changeTab("intelligence", tab)}
           onNavigate={navigate}
-          onUpload={() => setUploadOpen(true)}
+          onUpload={openUpload}
         />
       );
     }
@@ -208,7 +219,7 @@ export default function App() {
         <DirectoryPage
           tab={tabs.directory}
           onTabChange={(tab) => changeTab("directory", tab)}
-          onUpload={() => setUploadOpen(true)}
+          onUpload={openUpload}
         />
       );
     }
@@ -221,7 +232,7 @@ export default function App() {
     if (view === "settings") return <SettingsPage />;
     if (view === "profile") return <ProfilePage />;
     if (view === "admin") return <SuperAdminPage />;
-    return <DashboardPage onNavigate={navigate} onUpload={() => setUploadOpen(true)} />;
+    return <DashboardPage onNavigate={navigate} onUpload={openUpload} />;
   }
 
   return (
@@ -239,7 +250,9 @@ export default function App() {
       </Layout>
       {uploadOpen ? (
         <UploadModal
-          onClose={() => setUploadOpen(false)}
+          initialMode={uploadOptions?.mode}
+          initialDocType={uploadOptions?.docType}
+          onClose={closeUpload}
           onUploaded={handleUploaded}
           onNavigate={navigate}
         />

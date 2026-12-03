@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
-import { CheckIcon, SparkIcon, UploadIcon } from "./Icons";
+import { ArrowRightIcon, CheckIcon, SparkIcon, UploadIcon } from "./Icons";
 
 export default function OnboardingSteps({
   documentsTotal = 0,
@@ -10,6 +10,7 @@ export default function OnboardingSteps({
   savings = 0,
   onUpload,
   onNavigate,
+  onShowSavings,
   onRefresh,
   canOperate = true,
 }) {
@@ -33,6 +34,19 @@ export default function OnboardingSteps({
     } finally {
       setDemoBusy(false);
     }
+  }
+
+  function handleStep(step) {
+    if (step.done) return;
+    if (step.id === 1) {
+      onUpload?.({ mode: "document" });
+      return;
+    }
+    if (step.id === 2) {
+      onUpload?.({ mode: "document" });
+      return;
+    }
+    onShowSavings?.();
   }
 
   const steps = [
@@ -149,25 +163,38 @@ export default function OnboardingSteps({
       </div>
 
       <ol className="onboarding-list">
-        {steps.map((step) => (
-          <li
-            key={step.id}
-            className={`onboarding-step ${step.done ? "done" : ""} ${
-              step.id === activeStepId ? "active" : ""
-            }`}
-          >
-            <span className="onboarding-check">{step.done ? <CheckIcon /> : step.id}</span>
-            <span className="onboarding-step-copy">
-              <span className="onboarding-step-title">
-                <strong>{step.title}</strong>
-                {step.id === activeStepId ? (
-                  <span className="onboarding-now">Ahora</span>
+        {steps.map((step) => {
+          const locked = step.done || (step.id !== 3 && !canOperate);
+          return (
+            <li key={step.id}>
+              <button
+                type="button"
+                className={`onboarding-step ${step.done ? "done" : ""} ${
+                  step.id === activeStepId ? "active" : ""
+                }`}
+                onClick={() => handleStep(step)}
+                disabled={locked}
+                aria-label={`${step.title}${step.done ? " (completado)" : ""}`}
+              >
+                <span className="onboarding-check">{step.done ? <CheckIcon /> : step.id}</span>
+                <span className="onboarding-step-copy">
+                  <span className="onboarding-step-title">
+                    <strong>{step.title}</strong>
+                    {step.id === activeStepId ? (
+                      <span className="onboarding-now">Ahora</span>
+                    ) : null}
+                  </span>
+                  <small>{step.detail}</small>
+                </span>
+                {!step.done ? (
+                  <span className="onboarding-step-action">
+                    Hacer ahora <ArrowRightIcon />
+                  </span>
                 ) : null}
-              </span>
-              <small>{step.detail}</small>
-            </span>
-          </li>
-        ))}
+              </button>
+            </li>
+          );
+        })}
       </ol>
 
       <div className={`onboarding-card ${card.tone}`}>

@@ -10,6 +10,7 @@ import StatCard from "../components/StatCard";
 import UploadCard from "../components/UploadCard";
 import AppBanner from "../components/AppBanner";
 import OnboardingSteps from "../components/OnboardingSteps";
+import SavingsQuickModal from "../components/SavingsQuickModal";
 import NextStepCard from "../components/NextStepCard";
 import SiiCompletenessCard from "../components/SiiCompletenessCard";
 import LeakAuditCard from "../components/LeakAuditCard";
@@ -25,6 +26,7 @@ export default function DashboardPage({ onNavigate, onUpload, onDataChanged }) {
   const [refreshKey, setRefreshKey] = useState(0);
   const [currency, setCurrency] = useState("");
   const [completeness, setCompleteness] = useState(null);
+  const [savingsModalOpen, setSavingsModalOpen] = useState(false);
 
   useEffect(() => {
     if (!currency && organization?.default_currency) {
@@ -143,6 +145,7 @@ export default function DashboardPage({ onNavigate, onUpload, onDataChanged }) {
         savings={detectedSavings}
         onUpload={canOperate ? onUpload : undefined}
         onNavigate={onNavigate}
+        onShowSavings={() => setSavingsModalOpen(true)}
         onRefresh={retry}
         canOperate={canOperate}
       />
@@ -454,6 +457,18 @@ export default function DashboardPage({ onNavigate, onUpload, onDataChanged }) {
             </section>
           </div>
         </>
+      ) : null}
+
+      {savingsModalOpen ? (
+        <SavingsQuickModal
+          summary={summary}
+          currency={activeCurrency}
+          exceptionsPending={exceptionsPending}
+          folioGaps={folioGaps}
+          onClose={() => setSavingsModalOpen(false)}
+          onNavigate={onNavigate}
+          onUpload={canOperate ? onUpload : undefined}
+        />
       ) : null}
     </div>
   );

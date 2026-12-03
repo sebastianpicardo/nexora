@@ -2,7 +2,13 @@ import { useEffect } from "react";
 import UploadCard from "./UploadCard";
 import { UploadIcon, XIcon } from "./Icons";
 
-export default function UploadModal({ onClose, onUploaded, onNavigate }) {
+export default function UploadModal({
+  onClose,
+  onUploaded,
+  onNavigate,
+  initialMode = "document",
+  initialDocType = "invoice",
+}) {
   useEffect(() => {
     function handleKey(event) {
       if (event.key === "Escape") onClose?.();
@@ -37,7 +43,13 @@ export default function UploadModal({ onClose, onUploaded, onNavigate }) {
           </button>
         </div>
         <div className="modal-body upload-modal-body">
-          <UploadCard onUploaded={onUploaded} onNavigate={onNavigate} onClose={onClose} />
+          <UploadCard
+            onUploaded={onUploaded}
+            onNavigate={onNavigate}
+            onClose={onClose}
+            initialMode={initialMode}
+            initialDocType={initialDocType}
+          />
         </div>
       </div>
     </div>
